@@ -39,7 +39,10 @@ Challenge assumptions, surface edge cases and trade-offs before agreeing, and le
 
 ## Workflow Stages
 
-### Stage 1: Target Resolution, Workspace Jail Verification & Mode Branching
+### Stage 1: Target Resolution, Plugin Root, Workspace Jail Verification & Mode Branching
+
+0. **Dynamic Plugin-Root Resolution**:
+   * Resolve `<plugin_root>` dynamically by ascending 3 directory levels from this skill file (`<plugin_root>/skills/sdd-egm-review/SKILL.md`), falling back to the first existing of `.agents/plugins/sdd-egm` or `~/.gemini/config/plugins/sdd-egm`. Always invoke scripts via `python3 "<plugin_root>/scripts/<script>.py"`.
 
 1. **Target Resolution Order**:
    * **Tier 1 (Omitted Target)**: If `target` is omitted, prompt the user or infer the current cut from active workspace context.
@@ -89,20 +92,8 @@ Challenge assumptions, surface edge cases and trade-offs before agreeing, and le
    * On Iteration 1 when `TargetArtifact` does not exist or contains zero findings, `InitialFindingIdSeed` evaluates to `1`.
    * On Iteration N >= 2, inspect existing findings in `TargetArtifact` and calculate `InitialFindingIdSeed` as `max(REV-XXX) + 1`.
 
-2. **Review Dispatch Payload**:
-   * Format `ReviewDispatchPayload` containing canonical keys:
-     ```json
-     {
-       "TargetFile": "<resolved_target_file>",
-       "TargetArtifact": "<resolved_target_artifact>",
-       "TargetArchetype": "<sdd_cut_archetype_or_null>",
-       "ContextDocuments": ["<architecture_brief_and_triage_log_or_empty>"],
-       "InitialFindingIdSeed": 1
-     }
-     ```
-
-3. **Invoke Review Synthesizer**:
-   * Launch `sdd_egm_synthesizer_review` (workspace `inherit`) with this JSON as its prompt:
+2. **Invoke Review Synthesizer**:
+   * Launch `sdd_egm_synthesizer_review` (workspace `inherit`) passing the canonical `ReviewDispatchPayload` JSON as its prompt:
      ```json
      {
        "TargetFile": "<resolved_target_file>",
@@ -147,8 +138,8 @@ Challenge assumptions, surface edge cases and trade-offs before agreeing, and le
      - Dispatches a batch `DesignRemediationTask` with `action: "MUTATE"` containing all staged decision records to `sdd_egm_remediator_design` (workspace `inherit`).
    * **Option 2: Focused Walkthrough (Recommended)**:
      - Interactive turn-by-turn resolution stepping through Table 1, 🔴 Blockers, and 🟡 Majors with orchestrator skepticism stress-tests.
-     - Executes the **Pipelined Walkthrough** (defined in Stage 4.3: dispatch Finding $k$ to `sdd_egm_remediator_design` in the background and render Finding $k+1$ in the same turn without waiting).
-     - Concludes with executive confirmation table batch-resolving remaining Table 2 Implementation Deferrals (`DEFERRED_TO_IMPLEMENTATION`) and Table 4 🟢 Nits (`ACCEPTED`).
+     - Executes the **Pipelined Walkthrough** (defined in Stage 4.3: dispatch Finding k to `sdd_egm_remediator_design` in the background and render Finding k+1 in the same turn without waiting).
+     - Concludes with an executive confirmation table batch-resolving remaining Table 2 Implementation Deferrals (`DEFERRED_TO_IMPLEMENTATION`), Table 3 Relitigations (`REJECTED`), and Table 4 🟢 Nits (`ACCEPTED`).
    * **Option 3: Detailed Walkthrough**:
      - Exhaustive turn-by-turn resolution stepping through every individual finding across all 4 tables one-by-one using the **Pipelined Walkthrough**.
 
@@ -159,7 +150,7 @@ Challenge assumptions, surface edge cases and trade-offs before agreeing, and le
      - **Call out coding/implementation/doc-cleanup minutiae upfront**: Proactively flag low-level engineering or doc-polish items (such as internal module splits, helper signatures, internal skip-list or log-field mechanics, idempotency wording tweaks, or doc typos) as non-business engineering details and recommend pragmatic handling (`DEFERRED_TO_IMPLEMENTATION` or concise doc cleanup) as a transparent batch rather than dragging the user into heavy one-by-one debates.
      - **Challenge over-engineered adversarial/trust-boundary controls**: Stress-test every security and hardening finding against the system's actual threat model and team context. When Goldfish reviewers propose heavy defensive gates, identity pinning, drift-comparison checks, or operator-override friction for a small trusted internal team, proactively flag them as over-engineered upfront and recommend `REJECT` (or a lightweight pragmatic alternative) instead of treating them as heavy architectural debates.
    * Stress-test against Single-SUT Purity, YAGNI, and declarative invariants. Prohibit literal language-specific snippets in `design.md`.
-   * Provide an opinionated clinical recommendation (`ACCEPT`, `MODIFY`, `DEFERRED_TO_IMPLEMENTATION` / `DEFERRED_TO_CUT`, or `REJECT`) with concrete technical rationale. Recommend `DEFERRED_TO_IMPLEMENTATION` whenever a finding concerns low-level implementation or test-harness mechanics that should be recorded in `goldfish_review_report.md` without bloating `design.md`.
+   * Provide an opinionated clinical recommendation (`ACCEPT`, `MODIFY`, `DEFERRED_TO_IMPLEMENTATION`, or `REJECT`) with concrete technical rationale. Recommend `DEFERRED_TO_IMPLEMENTATION` whenever a finding concerns low-level implementation or test-harness mechanics that should be recorded in `goldfish_review_report.md` without bloating `design.md`.
    * **Explicit Per-Finding Batch Presentation**: Whenever proposing any batch for user confirmation (Option 1 Upfront Batching, Option 2 concluding batch, or a proposed minutiae/doc-cleanup batch), display **every individual finding ID (`REV-XXX`)** alongside a clear plain-English summary of what is actually wrong and its proposed disposition—never hide findings behind vague group counts or partial examples (e.g. *"Three are small coding details, e.g. ..."*).
    * **Plain-Chat Triage Rule**: All triage menus, finding breakdowns, dual-lens evaluations, and resolution options MUST be printed directly into the visible chat transcript as standard Markdown.
 
@@ -179,12 +170,12 @@ Challenge assumptions, surface edge cases and trade-offs before agreeing, and le
    * Launch `sdd_egm_remediator_design` once (workspace `inherit`) with the first `DesignRemediationTask` as its prompt, and send subsequent `DesignRemediationTask` envelopes over `send_message` with `action: "MUTATE"` and `decisions: [...]`.
    * **Mandatory Remediator Delegation (Pre-Registered Hidden Subagent)**: In OpenSpec Cut Mode, `sdd_egm_remediator_design` is a pre-registered hidden plugin subagent—invoke it directly via `invoke_subagent` without reading `agents/sdd_egm_remediator_design.md`, never assume it is unregistered because it is omitted from the default subagent list, never re-declare it via `define_subagent`, and NEVER bypass delegation to edit `design.md` or `goldfish_review_report.md` directly.
    * `sdd_egm_remediator_design` executes fresh disk re-reads of `goldfish_review_report.md`, updates triage columns (`Disposition`, `Resolution / Invariant`), updates `design.md` with targeted line edits, reconciles cross-section ripples live on disk, and emits `TurnAcknowledgment`.
-   * **Single In-Flight Remediation ($N_{in\_flight} \le 1$)**:
-     - The orchestrator dispatches remediation for Finding $k$ in the background and presents Finding $k+1$ to the user in the same turn without blocking.
-     - When the user responds with a decision for Finding $k+1$, the orchestrator checks the incoming inbox for Finding $k$'s `TurnAcknowledgment`:
-       - **Happy Path (`status: "ACK"`)**: Proceed immediately. Dispatch Finding $k+1$ to `sdd_egm_remediator_design` and render Finding $k+2$.
-       - **Contradiction / Conflict Halt (`status: "SECONDARY_DECISION_REQUIRED"` or `EXECUTION_FAILURE`)**: Halt immediately. Place Finding $k+1$'s decision into a pending staging buffer without mutating disk. Surface Finding $k$'s contradiction or failure to the user in chat and resolve it before proceeding.
-       - **Single-Writer Serialization Guard ($C_{active} \le 1$)**: If the user responds faster than `sdd_egm_remediator_design` finishes mutating disk for Finding $k$, the orchestrator must await completion of Finding $k$'s turn before dispatching Finding $k+1$. Never dispatch concurrent mutating tasks to `sdd_egm_remediator_design`.
+   * **Single In-Flight Remediation (`N_in_flight <= 1`)**:
+     - The orchestrator dispatches remediation for Finding k in the background and presents Finding k+1 to the user in the same turn without blocking.
+     - When the user responds with a decision for Finding k+1, the orchestrator checks the incoming inbox for Finding k's `TurnAcknowledgment`:
+       - **Happy Path (`status: "ACK"`)**: Proceed immediately. Dispatch Finding k+1 to `sdd_egm_remediator_design` and render Finding k+2.
+       - **Contradiction / Conflict Halt (`status: "SECONDARY_DECISION_REQUIRED"` or `EXECUTION_FAILURE`)**: Halt immediately. Place Finding k+1's decision into a pending staging buffer without mutating disk. Surface Finding k's contradiction or failure to the user in chat and resolve it before proceeding.
+       - **Single-Writer Serialization Guard (`C_active <= 1`)**: If the user responds faster than `sdd_egm_remediator_design` finishes mutating disk for Finding k, the orchestrator must await completion of Finding k's turn before dispatching Finding k+1. Never dispatch concurrent mutating tasks to `sdd_egm_remediator_design`.
        - **Self-Contained Active-Finding Presentation (No Bare ACK Replies)**: If a `TurnAcknowledgment` (`status: "ACK"`) arrives from `sdd_egm_remediator_design` while an open finding is still awaiting the user's decision, never emit a bare status reply like *"REV-029 is saved; ready for your call on REV-030 above"* that forces the user to scroll up. Either wait silently if the active finding was already displayed cleanly in the immediately preceding turn, or re-present the active finding in self-contained plain English (what is wrong, proposal, and recommendation).
 
 4. **Contradiction Stop-and-Ask Safety Bound**:
@@ -208,7 +199,7 @@ Challenge assumptions, surface edge cases and trade-offs before agreeing, and le
 
 2. **Unresolved Blocker Check for Build Progression**:
    * **Downstream Implementation Check**: The orchestrator MUST NOT offer, grant, or recommend downstream implementation (`/sdd-egm-build <subsystem_id>`) while any 🔴 Blocker finding remains in an unresolved state on disk in `goldfish_review_report.md`.
-   * **100% Blocker Disposition Requirement**: All 🔴 Blocker findings must receive an explicit human disposition (`ACCEPTED`, `REJECTED`, or `DEFERRED_TO_IMPLEMENTATION` / `DEFERRED_TO_CUT`) and have their remediations applied before `/sdd-egm-build` can be invoked.
+   * **100% Blocker Disposition Requirement**: All 🔴 Blocker findings must receive an explicit human disposition (`ACCEPTED`, `REJECTED`, or `DEFERRED_TO_IMPLEMENTATION`) and have their remediations applied before `/sdd-egm-build` can be invoked.
    * **Session Preservation of Partial Work**: If an engineer pauses, halts, or ends a triage session with blockers still open, all partial mutations previously dispatched and applied to `design.md` and `goldfish_review_report.md` remain permanently committed to disk. The orchestrator summarizes the remaining unresolved blockers and prompts for their resolution, but never rolls back or invalidates previously applied partial mutations.
 
 3. **Iterative Swarm Re-Run or Build Handoff**:

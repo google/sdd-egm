@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -354,6 +355,164 @@ class _TriageLogTests(_PluginScripts):
       self.assertEqual(self.triage_log.main(["--brief", str(self.brief)]), 0)
     self.assertIn("are up to date", out.getvalue())
 
+  def test_escaped_pipe_inside_row_cell_is_migrated(self) -> None:
+    escaped_row = (
+        r"| RSK-003 | MAJOR | Regex handles `a \| b` safely |"
+        r" `sdd_egm_gb_sre` |"
+        r" ACCEPTED | Escape `\|` cleanly. |"
+    )
+    self.brief.write_text(
+        self.old_brief.replace(_ROW_2, escaped_row),
+        encoding="utf-8",
+    )
+    code, messages = self.triage_log.sync(self.brief)
+    self.assertEqual(code, 0)
+    self.assertEqual(
+        self.triage_log.split_brief(self.brief.read_text(encoding="utf-8")).tables_left,
+        0,
+    )
+    log_text = self.log.read_text(encoding="utf-8")
+    self.assertIn("RSK-003", log_text)
+    self.assertIn(r"`a \| b`", log_text)
+    self.assertFalse(any("Left " in msg for msg in messages))
+
+  def test_backtick_wrapped_finding_ids_are_deduplicated(self) -> None:
+    self.brief.write_text(self.new_brief, encoding="utf-8")
+    self.triage_log.sync(self.brief)
+    row_plain = (
+        "| ARCH-001 | Major | Hazard A | `sdd_egm_gb_sre` | ACCEPTED | Fix A |"
+    )
+    row_ticked = (
+        "| `ARCH-001` | Major | Hazard A | `sdd_egm_gb_sre` | ACCEPTED |"
+        " Fix A |"
+    )
+    row_new_ticked = (
+        "| `ARCH-002` | Major | Hazard B | `sdd_egm_gb_sre` | ACCEPTED |"
+        " Fix B |"
+    )
+    log_text, added = self.triage_log.merge_rows(
+        self.log.read_text(encoding="utf-8"), [row_plain]
+    )
+    self.assertEqual(added, 1)
+    log_text, added2 = self.triage_log.merge_rows(
+        log_text, [row_ticked, row_new_ticked]
+    )
+    self.assertEqual(added2, 1)
+    self.assertIn("ARCH-002", log_text)
+    self.assertEqual(log_text.count("Hazard A"), 1)
+
+
+class _TriageLogStatsTests(_PluginScripts):
+  """Tests per-lens disposition aggregation via --stats."""
+
+  def setUp(self) -> None:
+    super().setUp()
+    self._dir = tempfile.TemporaryDirectory()
+    self.addCleanup(self._dir.cleanup)
+    self.root = Path(self._dir.name)
+
+  def test_stats_aggregates_lenses_dispositions_and_skips_fences(self) -> None:
+    (self.root / "architecture_triage_log.md").write_text(
+        "\n".join([
+            "# Architecture Triage Log",
+            "",
+            self.triage_log.TABLE_HEADER,
+            self.triage_log.TABLE_SEPARATOR,
+            "| ARCH-001 | Blocker | H1 | `sdd_egm_gb_sre` | ACCEPTED | Fix 1 |",
+            (
+                "| ARCH-002 | Major | H2 | `sdd_egm_gb_sre /"
+                " sdd_egm_gb_security` | REJECTED | Nope |"
+            ),
+            (
+                "| ARCH-003 | Major | H3 | `sdd_egm_gb_security` |"
+                " [DEFERRED_TO_CUT: cut2] | Later |"
+            ),
+            "```markdown",
+            (
+                "| ARCH-FAKE | Blocker | Fake | `sdd_egm_gb_sre` | REJECTED |"
+                " Ignore fenced |"
+            ),
+            "```",
+        ])
+        + "\n",
+        encoding="utf-8",
+    )
+    sub = self.root / "specs" / "cut1"
+    sub.mkdir(parents=True)
+    (sub / "code_critic_report.md").write_text(
+        "\n".join([
+            "# Code Critic Report",
+            "",
+            (
+                "| ID | Severity | Contributing Lenses | Location | One-Line"
+                " Summary |"
+            ),
+            "| :--- | :--- | :--- | :--- | :--- |",
+            (
+                "| CODE-001 | Major | `general / authenticity` | `a.py:1` |"
+                " Missing guard |"
+            ),
+            "",
+            "### Minor / Nit Findings",
+            "| ID | Location | What's Wrong | How to Fix |",
+            "| :--- | :--- | :--- | :--- |",
+            "| CODE-002 | `a.py:2` | Typo | Fix typo |",
+        ])
+        + "\n",
+        encoding="utf-8",
+    )
+    (sub / "notes.md").write_text(
+        "| ID | Reporting Lens | Disposition |\n| :--- | :--- | :--- |\n| X |"
+        " `ignored` | ACCEPTED |\n",
+        encoding="utf-8",
+    )
+
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+      code = self.triage_log.main(["--stats", str(self.root), "--json"])
+    self.assertEqual(code, 0)
+    payload = json.loads(out.getvalue())
+    self.assertEqual(len(payload["files_scanned"]), 2)
+    self.assertEqual(payload["total_findings"], 4)
+    lenses = payload["lenses"]
+    self.assertEqual(lenses["sdd_egm_gb_sre"]["accepted"], 1)
+    self.assertEqual(lenses["sdd_egm_gb_sre"]["rejected"], 1)
+    self.assertEqual(lenses["sdd_egm_gb_sre"]["accept_rate"], 0.5)
+    self.assertEqual(lenses["sdd_egm_gb_security"]["deferred"], 1)
+    self.assertEqual(lenses["sdd_egm_gb_security"]["rejected"], 1)
+    self.assertEqual(lenses["general"]["unresolved"], 1)
+    self.assertIsNone(lenses["general"]["accept_rate"])
+    self.assertNotIn("ignored", lenses)
+
+  def test_stats_text_output_and_missing_path(self) -> None:
+    report = self.root / "goldfish_review_report.md"
+    report.write_text(
+        "\n".join([
+            (
+                "| ID | Severity | Contributing Lenses | Hazard | Safeguard |"
+                " Disposition | Resolution |"
+            ),
+            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+            "| REV-001 | Blocker | `gr_boundary` | H | S | ACCEPTED | Done |",
+        ])
+        + "\n",
+        encoding="utf-8",
+    )
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+      code = self.triage_log.main(["--stats", str(report)])
+    self.assertEqual(code, 0)
+    self.assertIn("`gr_boundary`", out.getvalue())
+    self.assertIn("100.0%", out.getvalue())
+
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+      missing_code = self.triage_log.main(
+          ["--stats", str(self.root / "missing.md")]
+      )
+    self.assertEqual(missing_code, 2)
+    self.assertIn("Path not found", err.getvalue())
+
 
 class _TriageLogLintTests(_PluginScripts):
   """The linter follows deferred cut slugs into the triage log."""
@@ -431,6 +590,18 @@ class ClaudeCodeTriageLogLintTest(_TriageLogLintTests, unittest.TestCase):
 
 
 class CodexTriageLogLintTest(_TriageLogLintTests, unittest.TestCase):
+  HARNESS = "codex"
+
+
+class AntigravityTriageLogStatsTest(_TriageLogStatsTests, unittest.TestCase):
+  HARNESS = "antigravity"
+
+
+class ClaudeCodeTriageLogStatsTest(_TriageLogStatsTests, unittest.TestCase):
+  HARNESS = "claude-code"
+
+
+class CodexTriageLogStatsTest(_TriageLogStatsTests, unittest.TestCase):
   HARNESS = "codex"
 
 

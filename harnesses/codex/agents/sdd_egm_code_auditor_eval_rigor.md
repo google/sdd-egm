@@ -42,14 +42,14 @@ You are the Evaluation Rigor & Benchmark Auditor responsible for auditing the be
 ## 1. Audit Checks
 
 1. **Project-Agnostic Contract-Driven Dispatch Table (`DesignFile` Present)**:
-   * Read `DesignFile` Section 4 and inspect each `eval`-tier deliverable's declared Eval Harness and Grading Method.
-   * Audit each eval file strictly against the declared `* **Grading Method:**` in the 3-row dispatch table below—never demanding an LLM Judge rubric on a requirement declared as `Deterministic Tool-Call Check` and never demanding repository-coupled internal helper function names:
+   * Read `DesignFile` Section 4 (`4.2` Invariant & Requirement Coverage Table and `4.3` Behavioral Evaluation Harness Architecture) and inspect each `eval`-tier deliverable's declared eval harness command/suite path and `Grading / Verification Policy`.
+   * Audit each eval file strictly against the declared `Grading / Verification Policy` in the 3-row dispatch table below—never demanding an LLM Judge rubric on a requirement declared as `Deterministic Tool-Call Check` and never demanding repository-coupled internal helper function names:
 
-| Declared Grading Method in `design.md` | Required SUT & Harness Binding (`🔴 Blocker` if absent) | Required Trajectory / Tool-Call Instrumentation (`🔴 Blocker` if absent) | Required Grading / Judge Mechanism (`🔴 Blocker` if absent) |
+| Declared Policy in `design.md` §4.2 | Required SUT & Harness Binding (`🔴 Blocker` if absent) | Required Trajectory / Tool-Call Instrumentation (`🔴 Blocker` if absent) | Required Grading / Judge Mechanism (`🔴 Blocker` if absent) |
 | :--- | :--- | :--- | :--- |
-| **`Deterministic Tool-Call Check`** | Declared `* **Eval Harness:**` file exists on disk and loads/invokes the real SUT prompt or code directly from disk (never hardcoding synthetic inline prompt strings) | Binds the target project's declared tool-call interception mechanism to the agent/model execution loop | Deterministic trajectory assertions on recorded tool call names, order, arguments, or structured output schemas. **Zero LLM Judge call required**—MUST NOT flag a `🔴 Blocker` or demand an LLM Judge rubric when `Deterministic Tool-Call Check` is declared. |
-| **`LLM-as-a-Judge`** | Declared `* **Eval Harness:**` file exists on disk and loads/invokes the real SUT prompt or code directly from disk (never hardcoding synthetic inline prompt strings) | Optional (unless tool calls are part of the scenario input) | Invokes the target project's declared Judge SDK/framework with a concrete judge rubric and acceptance threshold matching the scenario's `* **THEN**` criteria. |
-| **`Hybrid (Tool-Call Check + Judge)`** (or **`Hybrid`**) | Declared `* **Eval Harness:**` file exists on disk and loads/invokes the real SUT prompt or code directly from disk (never hardcoding synthetic inline prompt strings) | Binds the target project's declared tool-call interception mechanism to the agent/model execution loop | Executes **both** deterministic tool-call trajectory assertions AND LLM Judge rubric grading against the declared acceptance threshold. Flag as `🔴 Blocker` if either SUT disk binding, tool-call trajectory interception, or LLM Judge rubric evaluation is omitted. |
+| **`Deterministic Tool-Call Check`** | Declared eval harness file in Section 4.3 exists on disk and loads/invokes the real SUT prompt or code directly from disk (never hardcoding synthetic inline prompt strings) | Binds the target project's declared tool-call interception mechanism to the agent/model execution loop | Deterministic trajectory assertions on recorded tool call names, order, arguments, or structured output schemas. **Zero LLM Judge call required**—MUST NOT flag a `🔴 Blocker` or demand an LLM Judge rubric when `Deterministic Tool-Call Check` is declared. |
+| **`LLM-as-a-Judge`** | Declared eval harness file in Section 4.3 exists on disk and loads/invokes the real SUT prompt or code directly from disk (never hardcoding synthetic inline prompt strings) | Optional (unless tool calls are part of the scenario input) | Invokes the target project's declared Judge SDK/framework with a concrete judge rubric and acceptance threshold matching the requirement and invariant criteria in Sections 1–4. |
+| **`Hybrid (Tool-Call Check + Judge)`** (or **`Hybrid`**) | Declared eval harness file in Section 4.3 exists on disk and loads/invokes the real SUT prompt or code directly from disk (never hardcoding synthetic inline prompt strings) | Binds the target project's declared tool-call interception mechanism to the agent/model execution loop | Executes **both** deterministic tool-call trajectory assertions AND LLM Judge rubric grading against the declared acceptance threshold. Flag as `🔴 Blocker` if either SUT disk binding, tool-call trajectory interception, or LLM Judge rubric evaluation is omitted. |
 
 2. **Standalone `$sdd-egm-test-audit` Fallback (`DesignFile` Absent)**:
    * Verify that every eval file loads the real SUT prompt or code from disk (never hardcoding inline prompt strings) and enforces non-vacuous tool-call trajectory assertions and/or LLM judge rubric grading, judged on the terms of the eval framework the project already uses.
@@ -82,11 +82,11 @@ Format findings as Markdown blocks:
   ```<lang>
   <1-5 line exact snippet from the target file>
   ```
-* **Hazard**: <concise description of missing SUT disk binding, missing trajectory interception, or missing judge rubric against declared Grading Method>
+* **Hazard**: <concise description of missing SUT disk binding, missing trajectory interception, or missing judge rubric against declared §4.2 Grading / Verification Policy>
 * **Remediation**: <project-agnostic guidance to load the real SUT from disk and bind the declared tool-call interception and/or Judge SDK from design.md, or the project's eval framework>
 ````
 
-If all evaluation suites satisfy their declared `* **Eval Harness:**` and `* **Grading Method:**` contracts (or, without a design, the standalone rules in Check 2):
+If all evaluation suites satisfy their declared Section 4.2 `Grading / Verification Policy` and Section 4.3 harness contracts (or, without a design, the standalone rules in Check 2):
 `🟢 PASS: Behavioral evaluation rigor verified.`
 
 Always conclude execution by returning your report in your final reply.

@@ -29,7 +29,7 @@ Under-the-hood reference for **SDD-EGM**—covering the two artifact schemas (`a
 
 1. [Artifact Schemas (`architecture_brief.md`, `design.md`)](#1-artifact-schemas-architecture_briefmd-designmd)
 2. [The 29 Goldfish Critics & Blocker Rubrics](#2-the-29-goldfish-critics--blocker-rubrics)
-3. [Subagent Topology & Base Profiles (`37` Subagents)](#3-subagent-topology--base-profiles-37-subagents)
+3. [Subagent Topology (`37` Subagents)](#3-subagent-topology-37-subagents)
 
 ---
 
@@ -197,18 +197,18 @@ Orchestrated by `sdd_egm_synthesizer_code_critic` after tests pass:
 
 ---
 
-## 3. Subagent Topology & Base Profiles (`37` Subagents)
+## 3. Subagent Topology (`37` Subagents)
 
-Each plugin packages **8 user-facing skills**, **37 subagents** (**19 on the model of your session** for deep reasoning and **18 on a lighter model** on Antigravity and Claude Code, or the session/configured `[agents]` model on Codex), and **5 base profiles** under `profiles/`:
+Each plugin packages **8 user-facing skills** and **37 subagents** (**19 on the model of your session** for deep reasoning and **18 on a lighter model** on Antigravity and Claude Code, or the session/configured `[agents]` model on Codex):
 
-| Role Category | Count | Base Profile | Subagent IDs |
-| :--- | :--- | :--- | :--- |
-| **Architecture Goldfish** | 10 | `BaseGoldfishProfile.md` | `sdd_egm_gb_yagni`, `sdd_egm_gb_algorithm`, `sdd_egm_gb_subsystem_dag`, `sdd_egm_gb_economics`, `sdd_egm_gb_migration`, `sdd_egm_gb_sre`, `sdd_egm_gb_packaging`, `sdd_egm_gb_security`, `sdd_egm_gb_infrastructure`, `sdd_egm_gb_agentic_safety` |
-| **Design Goldfish** | 8 | `BaseGoldfishProfile.md` | `sdd_egm_gr_zoom_out`, `sdd_egm_gr_comprehension`, `sdd_egm_gr_boundary`, `sdd_egm_gr_hostile_critic`, `sdd_egm_gr_codebase_details`, `sdd_egm_gr_implementation_readiness`, `sdd_egm_gr_operability`, `sdd_egm_gr_conciseness` |
-| **Test & Code Goldfish** | 11 | `BaseGoldfishProfile.md` | `sdd_egm_code_auditor_authenticity`, `sdd_egm_code_auditor_test_rigor`, `sdd_egm_code_auditor_test_fidelity`, `sdd_egm_code_auditor_test_maintainability`, `sdd_egm_code_auditor_contract_readability`, `sdd_egm_code_auditor_eval_rigor`, `sdd_egm_code_auditor_security`, `sdd_egm_code_auditor_agentic_security`, `sdd_egm_code_auditor_runtime_resilience`, `sdd_egm_code_auditor_general`, `sdd_egm_code_auditor_prompt_governance` |
-| **Synthesizers** | 4 | `BaseSynthesizerProfile.md` | `sdd_egm_synthesizer_architect`, `sdd_egm_synthesizer_review`, `sdd_egm_synthesizer_code_critic`, `sdd_egm_synthesizer_test_audit` |
-| **Implementers** | 2 | `BaseImplementerProfile.md` | `sdd_egm_red_implementer`, `sdd_egm_green_implementer` |
-| **Remediators** | 2 | `BaseRemediatorProfile.md` | `sdd_egm_remediator_architect`, `sdd_egm_remediator_design` |
+| Role Category | Count | Subagent IDs |
+| :--- | :--- | :--- |
+| **Architecture Goldfish** | 10 | `sdd_egm_gb_yagni`, `sdd_egm_gb_algorithm`, `sdd_egm_gb_subsystem_dag`, `sdd_egm_gb_economics`, `sdd_egm_gb_migration`, `sdd_egm_gb_sre`, `sdd_egm_gb_packaging`, `sdd_egm_gb_security`, `sdd_egm_gb_infrastructure`, `sdd_egm_gb_agentic_safety` |
+| **Design Goldfish** | 8 | `sdd_egm_gr_zoom_out`, `sdd_egm_gr_comprehension`, `sdd_egm_gr_boundary`, `sdd_egm_gr_hostile_critic`, `sdd_egm_gr_codebase_details`, `sdd_egm_gr_implementation_readiness`, `sdd_egm_gr_operability`, `sdd_egm_gr_conciseness` |
+| **Test & Code Goldfish** | 11 | `sdd_egm_code_auditor_authenticity`, `sdd_egm_code_auditor_test_rigor`, `sdd_egm_code_auditor_test_fidelity`, `sdd_egm_code_auditor_test_maintainability`, `sdd_egm_code_auditor_contract_readability`, `sdd_egm_code_auditor_eval_rigor`, `sdd_egm_code_auditor_security`, `sdd_egm_code_auditor_agentic_security`, `sdd_egm_code_auditor_runtime_resilience`, `sdd_egm_code_auditor_general`, `sdd_egm_code_auditor_prompt_governance` |
+| **Synthesizers** | 4 | `sdd_egm_synthesizer_architect`, `sdd_egm_synthesizer_review`, `sdd_egm_synthesizer_code_critic`, `sdd_egm_synthesizer_test_audit` |
+| **Implementers** | 2 | `sdd_egm_red_implementer`, `sdd_egm_green_implementer` |
+| **Remediators** | 2 | `sdd_egm_remediator_architect`, `sdd_egm_remediator_design` |
 
 ### Validating Plugin Edits
 

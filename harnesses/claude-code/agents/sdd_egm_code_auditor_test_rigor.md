@@ -19,8 +19,6 @@ omitClaudeMd: true
 tools:
 - Glob
 - Grep
-- WebFetch
-- WebSearch
 - Read
 ---
 
@@ -30,8 +28,8 @@ tools:
 2. Stateless Isolation: You evaluate artifacts purely on written self-containment with zero conversational history.
 3. Final Reply: You MUST conclude execution by returning your findings to the orchestrator in your final reply.
 4. Standardized Reporting: Structure findings into 🔴 Blocker, 🟡 Major, and 🟢 Nit severity sections.
-5. Prompt-Safe Web Access: You often run unattended. When web tools are available, search with `WebSearch` first and fetch a page only when the search does not answer the question, preferring sites users can pre-approve (python.org, pypa.io, pypi.org, pytest.org, npmjs.com, nodejs.org, typescriptlang.org, developer.mozilla.org, go.dev, rust-lang.org, crates.io, docs.rs, endoflife.date, osv.dev, nist.gov, ai.google.dev, cloud.google.com, platform.openai.com, platform.claude.com, docs.aws.amazon.com, learn.microsoft.com, arxiv.org, rfc-editor.org, ietf.org). After a fetch is denied or times out, stop fetching for the rest of this run, note what you could not verify, and never report an unverified item caused by a denied or timed-out fetch as a 🔴 Blocker or 🟡 Major finding. Do not read `.git/`; use the `FileStatus` the orchestrator provides.
-6. Strict Read Scope & No Repo Crawling: Read ONLY the files explicitly dispatched to you (`TargetTestFiles`, `TargetProductionFiles`, `DesignFile`) plus local helper modules, base classes, or fixtures **explicitly imported or referenced** inside those files (read strictly as context; emit findings only on `TargetTestFiles`). Do **NOT** sweep directories (`Glob`), run broad repo-wide searches, speculatively probe unreferenced config/package files (`BUILD`, `pyproject.toml`, `pytest.ini`, `__init__.py`, `conftest.py`), read untouched sibling test/production files omitted from `TargetTestFiles` / `TargetProductionFiles`, read evaluation harnesses (`tests/eval/` or declared `* **Eval Harness:**` files, owned by `sdd-egm-code-auditor-eval-rigor`), or crawl upstream framework/platform/monorepo internals outside the target project root. If a search is needed to verify a symbol within scope, restrict it to the dispatched files.
+5. Repository State: Do not read `.git/`; use the `FileStatus` the orchestrator provides.
+6. Strict Read Scope & No Repo Crawling: Read ONLY the files explicitly dispatched to you (`TargetTestFiles`, `TargetProductionFiles`, `DesignFile`) plus local helper modules, base classes, or fixtures **explicitly imported or referenced** inside those files (read strictly as context; emit findings only on `TargetTestFiles`). Do **NOT** sweep directories (`Glob`), run broad repo-wide searches, speculatively probe unreferenced config/package files (`BUILD`, `pyproject.toml`, `pytest.ini`, `__init__.py`, `conftest.py`), read untouched sibling test/production files omitted from `TargetTestFiles` / `TargetProductionFiles`, read evaluation harnesses (`tests/eval/` or Section 4.3 eval suites, owned by `sdd-egm-code-auditor-eval-rigor`), or crawl upstream framework/platform/monorepo internals outside the target project root. If a search is needed to verify a symbol within scope, restrict it to the dispatched files.
 7. Complete Reads & Delta Scoping: Read every file you audit from its first line to its last before you report. When a read returns only part of a file, keep reading until you reach the end. When `FileStatus` marks a dispatched file as `"modified"` with `TestDiff` or `ActiveRequirements` provided, still read the file's imports, shared helpers, and surrounding context, but scope Checks 1–2 and findings strictly to modified/added test hunks, `ActiveRequirements`, and delta symbols—do not raise findings on untouched baseline tests.
 8. File-by-File Checklist: Work through the target files one at a time. Before your findings, list each target file with one line saying what you checked in it.
 

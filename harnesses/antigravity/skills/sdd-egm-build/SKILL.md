@@ -17,7 +17,7 @@ disable-model-invocation: true
 description: Automated test-driven code implementation engine. Converts approved design contracts (design.md) into native unit tests, writes the production code to make them pass, runs tests using local project build tools, and verifies test assertions and coverage.
 ---
 
-# /sdd-egm-build: Hermetic Red-Green TDD Engine & SHA-256 Test Lock
+# /sdd-egm-build: Red-Green TDD Engine & SHA-256 Test Lock
 
 **Usage:** `/sdd-egm-build <subsystem_id>`
 
@@ -27,17 +27,17 @@ Where `<subsystem_id>` is a required positional argument matching regex `^[a-zA-
 
 ## Overview
 
-The `/sdd-egm-build` skill orchestrates the hermetic Red-Green Test-Driven Development (TDD) implementation lifecycle across three delivery tracks (`module`, `container_service`, and `infra`) resolved from `sdd_cut_archetype`.
+The `/sdd-egm-build` skill orchestrates the offline Red-Green Test-Driven Development (TDD) implementation lifecycle across three delivery tracks (`module`, `container_service`, and `infra`) resolved from `sdd_cut_archetype`.
 
 ---
 
 ## Execution Rules
 
 1. **SHA-256 Test Lock (`scripts/sdd_egm_test_lock.py`)**:
-   * Define `<lock_args>` as `--test-dir tests` when tests live under `tests/`, or `--test-dir <dir> --test-glob '<pattern>'` (repeatable) when tests live beside source (for example Go `*_test.go` or TypeScript `*.test.ts`). After Confirmation 1 approval, SHA-256 hashes of all locked test files and static fixtures (`*.py`, `*_test.go`, `*.test.ts`, `*.rs`, `.json`, `.yaml`, `.yml`, `.csv`, `.sql`) are recorded in `.test_lock.json`, with a backup copy of each file in `.test_lock.json.backup/`, via `python3 "<plugin_root>/scripts/sdd_egm_test_lock.py" snapshot <lock_args> --lock-file .test_lock.json`; no git is required.
-   * `sdd_egm_green_implementer` is strictly write-locked from modifying, editing, deleting, or creating any locked test files (`tests/` or co-located `<lock_args>` matches).
-   * Any hash mismatch, test modification, or unauthorized test creation during Green phase detected by `python3 "<plugin_root>/scripts/sdd_egm_test_lock.py" verify <lock_args> --lock-file .test_lock.json` exits 1 (`TAMPERING_DETECTED: modified=[...], deleted=[...], added=[...]`) after restoring the locked files from the backup copy and saving the tampered and added files under `.test_lock_quarantine/` (nothing is deleted unsaved); the orchestrator then terminates the Green phase on Iteration 1 with status `BLOCKED`.
-   * The lock file lives in the workspace, so it detects edits rather than preventing them. Record the `LOCK_DIGEST` line printed by every snapshot you run; a verify that prints a different digest means the lock was edited or re-sealed: treat it as tampering.
+   * Define `<lock_args>` as `--test-dir tests` (or `--test-dir <dir> --test-glob '<pattern>'` for co-located tests like `*_test.go` / `*.test.ts`). After Confirmation 1 approval, snapshot locked test files and fixtures via `python3 "<plugin_root>/scripts/sdd_egm_test_lock.py" snapshot <lock_args> --lock-file .test_lock.json` (saves backups in `.test_lock.json.backup/`).
+   * `sdd_egm_green_implementer` is write-locked from creating, editing, or deleting any locked test file.
+   * Any mismatch, edit, or unauthorized addition detected by `python3 "<plugin_root>/scripts/sdd_egm_test_lock.py" verify <lock_args> --expected-digest <LOCK_DIGEST> --lock-file .test_lock.json` exits 1 (`TAMPERING_DETECTED`), restores backups, quarantines tampered copies to `.test_lock_quarantine/`, and halts Green on Iteration 1 as `BLOCKED`.
+   * Record `LOCK_DIGEST` from every `snapshot` and pass it via `--expected-digest` to `verify`; any digest mismatch is tampering.
 2. **Fix Delegation**:
    * The root orchestrator MUST NOT directly edit production or test files during triage remediation.
    * The orchestrator MUST strictly delegate test fixes to `sdd_egm_red_implementer` (followed by Test Rigor re-audit, path-scoped commit amendment, and baseline hash update) and production code fixes to `sdd_egm_green_implementer` (followed by test immutability check and native test run).
@@ -47,9 +47,9 @@ The `/sdd-egm-build` skill orchestrates the hermetic Red-Green Test-Driven Devel
 4. **True Red State & Failure Reporting**:
    * **True Red Requirement (Zero False-Positive Tests)**: For procedural tracks, verify that the test suite fails (`exit code != 0` on net-new/delta requirement assertions or unimplemented stubs; pre-existing baseline/preservation tests in a modified test file may pass). If all assertions pass (`exit code 0`) or a net-new capability test passes *before* production code is implemented, reject as a **False Positive Red State** and delegate fixes back to `sdd_egm_red_implementer`.
    * **No Silent Failures / Transparent Diagnostic Reporting**: Never swallow, hide, or silently bypass failed tests at any phase (Red, Green iterations, or final verification). Explicitly output in chat: the exact command executed, failure count, exit code, failing test names, and tracebacks.
-5. **Hermetic Scope & Live Eval Verification**:
-   * **Mandatory Red & Green Execution Across All Eval Modes (`INV-6`)**: Choosing `EVAL_PENDING` (skipping live LLM evaluation calls) MUST NEVER skip Step 2 (Red Phase), Step 3 (Test Rigor Audit), Step 4 (Green Phase), or Step 5 (Code Critic Audit) on initial cuts.
-   * **Anti-Fabrication of Eval Verification (`INV-4`)**: When `eval_pending_requirements > 0`, `Test Tier: eval` requirements MUST remain unchecked; Step 6.1 applies the full checkbox and `sdd_impl_status` rules.
+5. **Offline Scope & Live Eval Verification**:
+   * **Mandatory Red & Green Execution Across All Eval Modes**: Choosing `EVAL_PENDING` (skipping live LLM evaluation calls) MUST NEVER skip Step 2 (Red Phase), Step 3 (Test Rigor Audit), Step 4 (Green Phase), or Step 5 (Code Critic Audit) on initial cuts.
+   * **Anti-Fabrication of Eval Verification**: When `eval_pending_requirements > 0`, `eval`-tier requirements in Section 4.2 MUST remain unchecked; Step 6.1 applies the full checkbox and `sdd_impl_status` rules.
    * Upon terminal failure (`BLOCKED` or `HOST_TOOLCHAIN_MISSING`), deliverable checkboxes in `design.md` Section 4 remain `[ ]` and `design.md` frontmatter retains `sdd_impl_status: NOT_STARTED`.
 6. **Confirmation Checkpoints**:
    * For procedural tracks (`module`, `container_service`), the orchestrator is STRICTLY FORBIDDEN from autonomously bypassing Confirmation 1, Confirmation 2, or Confirmation 3 without stopping to present interactive options and receiving explicit user confirmation in chat.
@@ -60,10 +60,10 @@ The `/sdd-egm-build` skill orchestrates the hermetic Red-Green Test-Driven Devel
 8. **Phase-Scoped Reuse, Fresh Repair Spawns & Serial Barrier**:
     * **Inner-Loop Reuse & Fresh Repair Spawns**: Reuse `red_worker_id` in Step 2–3/4.5 and `green_worker_id` in Step 4's inner loop via `send_message`. Spawn a **fresh** `sdd_egm_green_implementer` on every Step 5 repair round (and Step 6 remediation) and a fresh audit synthesizer (`sdd_egm_synthesizer_test_audit`, `sdd_egm_synthesizer_code_critic`) on every audit/re-audit via `invoke_subagent`.
     * **Single-Writer Serial Execution Barrier**: Never execute `sdd_egm_red_implementer` and `sdd_egm_green_implementer` concurrently. Wait for the active worker's 4-Part Worker Verification Report (`Outcome`, `What changed`, `Verification`, `Open items`) before transitioning phases or mutating `.test_lock.json`.
-    * **Cold-Spawn Fallback Handover**: If `send_message(Recipient=<worker_conversation_id>, Message=...)` fails or the subagent context window is exhausted, cold-spawn a replacement worker via `invoke_subagent` (Rule 8 format) passing a structured **4-Part Handover Context** (`Prior Diff`, `Failed Command`, `Exact Error Trace`, `Prior Hypothesis`).
+    * **Cold-Spawn Fallback Handover**: If `send_message(Recipient=<worker_conversation_id>, Message=...)` fails or the subagent context window is exhausted, cold-spawn a replacement worker via `invoke_subagent` (with `TypeName`, `Role`, and `Prompt`) passing a structured **4-Part Handover Context** (`Prior Diff`, `Failed Command`, `Exact Error Trace`, `Prior Hypothesis`).
 9. **Path-Scoped Test Commit Amendment & Batch Intake**:
     * **Path-Scoped Test Commit Amendment**: When a test assertion bug is remediated in Step 3.5 or 4.5, run `amend_files(<target_test_files>)` (Step 1.1) before re-sealing `.test_lock.json`, keeping dirty production files out of the Red test commit.
-    * **Batch Questioning**: When intake disambiguation or interactive confirmation is required, use `ask_question(questions=[{"question": ..., "options": [...], "is_multi_select": ...}])`.
+    * **Batch Questioning & Confirmations**: Use `ask_question(questions=[...])` for intake disambiguation or when the harness supports structured multiple-choice confirmation; otherwise pause and present the numbered options in chat and wait for an explicit user reply.
 
 ---
 
@@ -80,15 +80,15 @@ The `/sdd-egm-build` skill orchestrates the hermetic Red-Green Test-Driven Devel
      - `commit_files(<files>, <msg>)`: `jj`: `jj commit <files> -m <msg>`; `git`: `git add <files> && git commit --no-verify -m <msg>`; `hg`: `hg commit <files> -m <msg>`; `none`: no-op (`.test_lock.json.backup/` serves as baseline).
      - `amend_files(<files>)`: `jj`: `jj squash <files>`; `git`: `git add <files> && git commit --amend --no-edit --no-verify --only -- <files>`; `hg`: `hg amend <files>`; `none`: no-op.
      - `changed_files()`: `jj`: `jj diff --name-only`; `git`: union of `git diff --name-only HEAD` and `git ls-files --others --exclude-standard`; `hg`: `hg status --modified --added --unknown --no-status`; `none`: active `<target_production_files>` and `<target_test_files>`.
-   * When starting a fresh cut (not entering `EVAL_PENDING` resume) (and NOT entering the `EVAL_PENDING` Resume / Promotion Fast-Path below), clear any stale `.test_lock.json` remaining in workspace root or subsystem directory from prior runs via `python3 "<plugin_root>/scripts/sdd_egm_test_lock.py" unlock --lock-file .test_lock.json`.
+   * When starting a fresh cut (and NOT entering the `EVAL_PENDING` Resume / Promotion Fast-Path below), clear any stale `.test_lock.json` remaining in workspace root or subsystem directory from prior runs via `python3 "<plugin_root>/scripts/sdd_egm_test_lock.py" unlock --lock-file .test_lock.json`.
 2. **Archetype Ingestion & Toolchain Pre-Flight**:
    * Parse `sdd_cut_archetype` from opening frontmatter lines 1–10 of `design.md` (stripping enclosing quotes and whitespace, `.lower()`), defaulting to `module`.
    * Route across `{module, container_service, infra}`, read the matching track reference once, and verify required host binaries before Step 2:
-     - `module`: read `"<plugin_root>/skills/sdd-egm-build/references/module.md"`.
-     - `container_service`: if `design.md` Section 4 lists a `Dockerfile` or `Containerfile` deliverable, verify `command -v hadolint` succeeds (else halt immediately with `HOST_TOOLCHAIN_MISSING`); then read `"<plugin_root>/skills/sdd-egm-build/references/container-service.md"`.
+     - `module`: read `"<plugin_root>/skills/sdd-egm-build/references/procedural.md"`.
+     - `container_service`: if `design.md` Section 4 lists a `Dockerfile` or `Containerfile` deliverable, verify `command -v hadolint` succeeds (else halt immediately with `HOST_TOOLCHAIN_MISSING`); then read `"<plugin_root>/skills/sdd-egm-build/references/procedural.md"`.
      - `infra`: if `design.md` declares zero cloud resource blocks, halt immediately with `SPEC_NO_DECLARATIVE_DIRECTIVES`; if `design.md` Section 4 lists `*.tf` or `*.tofu` manifest deliverables, verify `command -v terraform || command -v tofu` succeeds (else halt immediately with `HOST_TOOLCHAIN_MISSING`); then read `"<plugin_root>/skills/sdd-egm-build/references/infra.md"`.
 3. **Eval Execution Mode Selection & `EVAL_PENDING` Resume / Promotion Fast-Path**:
-   * **Engineer Eval Mode Choice**: When `design.md` Section 4 declares one or more `eval`-tier deliverables, Step 1 captures the engineer's choice to either **Run Live LLM Evaluations** (default when credentials are available) or **Skip Live LLM Evaluations (`EVAL_PENDING`)**. Initial cuts (`sdd_impl_status: NOT_STARTED`) still run Steps 2–5 (`INV-6`).
+   * **Engineer Eval Mode Choice**: When `design.md` Section 4 declares one or more `eval`-tier deliverables, Step 1 captures the engineer's choice to either **Run Live LLM Evaluations** (default when credentials are available) or **Skip Live LLM Evaluations (`EVAL_PENDING`)**. Initial cuts (`sdd_impl_status: NOT_STARTED`) still run Steps 2–5.
    * **Step 1 `EVAL_PENDING` Resume / Promotion Fast-Path**: When `/sdd-egm-build <subsystem_id>` is re-invoked on a cut at `sdd_impl_status: EVAL_PENDING` with live evaluations enabled:
      1. **Bypass Stale Lock Cleanup & Verify Test Lock Integrity**: Step 1 MUST bypass pre-flight stale lock cleanup (`sdd_egm_test_lock.py unlock`). Verify `.test_lock.json` via `python3 "<plugin_root>/scripts/sdd_egm_test_lock.py" verify <lock_args> --lock-file .test_lock.json` (`TEST_LOCK_VERIFIED`; record its `LOCK_DIGEST`), or snapshot a fresh `.test_lock.json` if superseded by an intervening cut when `<target_test_files>` do not appear in `changed_files()` (require a Test Rigor re-audit if `<target_test_files>` have uncommitted edits or no VCS is active).
      2. **Offline Sanity Check (`Step 4a`)**: Execute `Step 4a` offline unit tests + static linters asserting `100%` pass.
@@ -99,10 +99,10 @@ The `/sdd-egm-build` skill orchestrates the hermetic Red-Green Test-Driven Devel
 ### Step 2: Red Phase (Test Compilation & Baseline Verification)
 
 #### Track A: Procedural Tracks (`module`, `container_service`)
-* Look up and execute §Step 2 of `"<plugin_root>/skills/sdd-egm-build/references/module.md"` (or `container-service.md`; read it if not already loaded in Step 1.2): ensure `.test_lock.json` is unlocked, dispatch `sdd_egm_red_implementer` (`red_worker_id`), physically execute the test runner and (when declared) `Test Tier: eval` suites to confirm True Red failure (`exit code != 0`, rejecting any `False Positive Red State`), record the Red test baseline via `commit_files(<target_test_files>, "test: red-phase test baseline for <subsystem_id>")`, and render the Red Phase Execution Summary in chat.
+* Execute §Step 2 of `"<plugin_root>/skills/sdd-egm-build/references/procedural.md"` (read if not loaded): unlock `.test_lock.json`, run `sdd_egm_red_implementer` (`red_worker_id`), verify True Red (`exit code != 0`, rejecting any `False Positive Red State`), commit baseline via `commit_files(<target_test_files>, "test: red-phase test baseline for <subsystem_id>")`, and print the Red summary.
 
 #### Track B: Infrastructure Track (`infra`)
-* Look up and execute §Step 2 of `"<plugin_root>/skills/sdd-egm-build/references/infra.md"` (read it if not already loaded in Step 1.2).
+* Execute §Step 2 of `"<plugin_root>/skills/sdd-egm-build/references/infra.md"` (read if not loaded).
 
 ---
 
@@ -110,16 +110,14 @@ The `/sdd-egm-build` skill orchestrates the hermetic Red-Green Test-Driven Devel
 
 #### Track A: Procedural Tracks (`module`, `container_service`)
 1. **Test Rigor Audit & Remediation (Step 3.5)**:
-   * Look up and execute §Step 3 of `"<plugin_root>/skills/sdd-egm-build/references/module.md"` (or `container-service.md`; read it if not already loaded in Step 1.2): dispatch delta-scoped `sdd_egm_synthesizer_test_audit`, halt and escalate to the engineer if `Status == "ESCALATE_SPEC_CONFLICT"`, or if `Status == "CHANGES_REQUESTED"`, remediate via `sdd_egm_red_implementer`, stage and amend only `<modified_test_files>` in the Red baseline commit (Rule 9), and re-verify the delta-scoped Test Rigor audit until `Status == "APPROVED"`.
+   * Execute §Step 3 of `"<plugin_root>/skills/sdd-egm-build/references/procedural.md"`: run delta-scoped `sdd_egm_synthesizer_test_audit`, escalate on `ESCALATE_SPEC_CONFLICT`, remediate `CHANGES_REQUESTED` via `sdd_egm_red_implementer`, `amend_files(<modified_test_files>)` (Rule 9), and re-audit until `APPROVED`.
 2. **Present Confirmation 1 & STOP**:
    * Present interactive options in chat and wait for user response:
      - `1. Proceed to Green Phase (Recommended)`
      - `2. Re-run Test Rigor Audit`
      - `3. Re-compile Tests (Red Phase)`
 3. **Test Immutability Snapshot**:
-   * After Confirmation 1 approval, run `python3 "<plugin_root>/scripts/sdd_egm_test_lock.py" snapshot <lock_args> --lock-file .test_lock.json`.
-   * Copies the locked files to `.test_lock.json.backup/`; aborts with exit code 1 (`EMPTY_TEST_LOCK`, `INVALID_TEST_DIR_BOUNDARY`, `INVALID_BACKUP_DIR`, or `TEST_LOCK_SYMLINK_REJECTED`) if nothing is locked, a path is unsafe, or the test tree contains a symlink.
-   * Records `.test_lock.json` (SHA-256 digests, the backup location, and the git commit when there is one) and prints `LOCK_DIGEST`; record it (Rule 1).
+   * Run `python3 "<plugin_root>/scripts/sdd_egm_test_lock.py" snapshot <lock_args> --lock-file .test_lock.json` and record `LOCK_DIGEST`. Exits 1 (`EMPTY_TEST_LOCK`, `INVALID_TEST_DIR_BOUNDARY`, `INVALID_BACKUP_DIR`, or `TEST_LOCK_SYMLINK_REJECTED`) on unsafe trees or symlinks.
 
 #### Track B: Infrastructure Track (`infra`)
 * The Test Rigor audit, Confirmation 1, and test locking are bypassed.
@@ -130,13 +128,10 @@ The `/sdd-egm-build` skill orchestrates the hermetic Red-Green Test-Driven Devel
 
 #### Track A: Procedural Tracks (`module`, `container_service`)
 1. **Green Implementation, Tampering Interception & Verification (`Step 4a` / `Step 4b`)**:
-   * Look up and execute §Step 4 of `"<plugin_root>/skills/sdd-egm-build/references/module.md"` (or `container-service.md`; read it if not already loaded in Step 1.2): spawn `sdd_egm_green_implementer` (`green_worker_id`) and iterate `Step 4a` (native unit tests, static linters, and `hadolint` on `container_service`) and `Step 4b` (live evaluations when enabled, recording `eval_status`).
+   * Execute §Step 4 of `"<plugin_root>/skills/sdd-egm-build/references/procedural.md"`: spawn `sdd_egm_green_implementer` (`green_worker_id`) and iterate `Step 4a` (unit tests, linters, `hadolint` on `container_service`) and `Step 4b` (live evals if enabled).
 2. **Orchestrator Impasse, Broken-Test Amendment (Step 4.5) & Tampering Interception**:
-   * If `IMPASSE_BROKEN_TEST` is received (whether from a unit test or an evaluation harness bug):
-     - When a genuine test or eval harness bug is confirmed during Step 4.5 remediation, unlock `.test_lock.json` (`python3 "<plugin_root>/scripts/sdd_egm_test_lock.py" unlock --lock-file .test_lock.json`), reuse `sdd_egm_red_implementer` via `send_message(Recipient=red_worker_id, Message=...)` to fix the test or `tests/eval/` harness, re-run the Test Rigor audit, stage and amend only `<target_test_files>` (Rule 9) so dirty production files are never swept into the Red test commit, and re-seal `.test_lock.json` via `python3 "<plugin_root>/scripts/sdd_egm_test_lock.py" snapshot <lock_args> --lock-file .test_lock.json`.
-     - If the impasse cannot be resolved or represents a terminal test failure, immediately terminate the Green phase repair loop on the current iteration without retrying, print diagnostic in chat, and halt with status `BLOCKED`.
-   * Run `python3 "<plugin_root>/scripts/sdd_egm_test_lock.py" verify <lock_args> --lock-file .test_lock.json` and compare its `LOCK_DIGEST` with the recorded one.
-   * If tampering is detected (exit code 1): the script has already restored the locked test files from the backup copy (`TEST_LOCK_RESTORED`) and saved the tampered copies under `.test_lock_quarantine/`, so run no manual rollback commands; if it reports `RESTORE_INCOMPLETE`, list the affected test files for the engineer to restore. If the digest differs, the lock itself was changed: when in VCS, show the diff stat on `<target_test_files>` (`git/hg/jj diff --stat`). In both cases the orchestrator terminates Green phase on Iteration 1 with terminal status `BLOCKED`.
+   * On `IMPASSE_BROKEN_TEST`: if a test/eval bug is confirmed, unlock `.test_lock.json`, reuse `red_worker_id`, re-run Test Rigor audit, `amend_files(<target_test_files>)`, and re-snapshot `.test_lock.json`. If unresolvable, halt immediately as `BLOCKED`.
+   * Run `python3 "<plugin_root>/scripts/sdd_egm_test_lock.py" verify <lock_args> --expected-digest <LOCK_DIGEST> --lock-file .test_lock.json`. On exit 1 (`TEST_LOCK_RESTORED` or digest mismatch), print diagnostic (and VCS diff stat if digest differs; list affected files on `RESTORE_INCOMPLETE`) and halt Green on Iteration 1 as `BLOCKED`.
 3. **Confirmation 2 & STOP**:
    * Present interactive options in chat:
      - `1. Proceed to Code Critic Swarm (Recommended)`
@@ -144,15 +139,15 @@ The `/sdd-egm-build` skill orchestrates the hermetic Red-Green Test-Driven Devel
      - `3. Refine Production Implementation (Green Phase)`
 
 #### Track B: Infrastructure Track (`infra`)
-* Look up and execute §Step 4 of `"<plugin_root>/skills/sdd-egm-build/references/infra.md"` (read it if not already loaded in Step 1.2).
+* Execute §Step 4 of `"<plugin_root>/skills/sdd-egm-build/references/infra.md"`.
 
 ---
 
 ### Step 5: Post-Green Code Critic Swarm & Inline Hygiene
 
-#### Track A & B: Procedural Tracks (`module`, `container_service`)
+#### Track A: Procedural Tracks (`module`, `container_service`)
 1. **Critic Swarm & Track Hygiene**:
-   * Look up and execute §Step 5 of `"<plugin_root>/skills/sdd-egm-build/references/module.md"` (or `container-service.md`; read it if not already loaded in Step 1.2) to dispatch `sdd_egm_synthesizer_code_critic` (with asymmetric repair scoping on Iteration >= 2, plus Mock Trap exemption and 4-point container recipe hygiene audit on `container_service`).
+   * Execute §Step 5 of `"<plugin_root>/skills/sdd-egm-build/references/procedural.md"` to run `sdd_egm_synthesizer_code_critic` (asymmetric delta scoping on Iteration >= 2, plus Mock Trap exemption & 4-point container hygiene on `container_service`).
 2. **Executive Triage Menu**:
    * If the report has zero findings, skip to Confirmation 3. Otherwise present 3 options:
      - `Option 1: Fast Path`: one table of all findings with a recommended disposition for each. 🔴 Blockers need an explicit decision; the engineer confirms or edits the rest in one reply.
@@ -163,20 +158,20 @@ The `/sdd-egm-build` skill orchestrates the hermetic Red-Green Test-Driven Devel
 3. **Fix Delegation (Additive Regression Tests, Fresh Green & Regression Guard)**:
    * Existing-test fixes (editing/relaxing an existing assertion): run Step 4.5 (unlock `.test_lock.json` -> `sdd_egm_red_implementer` -> Test Rigor re-audit -> path-scoped amend -> snapshot `.test_lock.json`).
    * Behavioral production fixes (new/changed logic, guards, state transitions, or parser branches): unlock `.test_lock.json` -> `sdd_egm_red_implementer` appends failing test(s) for both the failure case and a valid neighbor without editing existing tests -> verify True Red and zero edits to existing tests -> path-scoped amend -> snapshot `.test_lock.json` (no Test Rigor re-audit when strictly additive). Skip Red for mechanical fixes (docstrings, renames, formatting, non-branching prompts).
-   * Production implementation (`INV-5`): spawn a **fresh** `sdd_egm_green_implementer` via `invoke_subagent` (batch sequentially if `> 8` fixes), then verify `.test_lock.json` -> `Step 4a` `100%` pass -> `Step 4b` when enabled.
+   * Production implementation: spawn a **fresh** `sdd_egm_green_implementer` via `invoke_subagent` (batch sequentially if `> 8` fixes), then verify `.test_lock.json` (passing `--expected-digest <LOCK_DIGEST>`) -> `Step 4a` `100%` pass -> `Step 4b` when enabled.
 4. **Confirmation 3 & STOP**:
    * Present options: `1. Proceed to Finalization (Recommended)`, `2. Re-run Code Critic Swarm`, `3. Re-run Native Tests`.
 
-#### Track C: Infrastructure Track (`infra`)
-* Look up and execute §Step 5 of `"<plugin_root>/skills/sdd-egm-build/references/infra.md"` (read it if not already loaded in Step 1.2).
+#### Track B: Infrastructure Track (`infra`)
+* Execute §Step 5 of `"<plugin_root>/skills/sdd-egm-build/references/infra.md"` (read it if not already loaded in Step 1.2).
 
 ---
 
 ### Step 6: Finalization & Interactive Staging Menu
 
 #### Shared Finalization Sequence (Executed Upon Verification)
-1. **Specification Checkbox & Status Finalization (`INV-4`)**:
-   * When `eval_pending_requirements == 0` (`eval_status: LIVE_VERIFIED` or `eval_status: NOT_APPLICABLE`): mark completed deliverable rows in `design.md` Section 4 as `[x]` and set `sdd_impl_status: VERIFIED` in `design.md` frontmatter.
+1. **Specification Checkbox & Status Finalization**:
+   * When `eval_pending_requirements == 0` (`eval_status: LIVE_VERIFIED` or `eval_status: NOT_APPLICABLE`): mark completed deliverable rows in `design.md` Section 4 as `[x]`, set `sdd_impl_status: VERIFIED` in `design.md` frontmatter, and if `{openspec_root}/architecture_brief.md` exists, mark the cut's `* **Status:**` entry in Section 5 as `Completed`.
    * When `eval_pending_requirements > 0` (`eval_status: EVAL_SKIPPED`): mark verified `unit`, `linter`, and `probe` deliverable rows in `design.md` Section 4 as `[x]`, leave `eval`-tier rows unchecked `[ ]` in `design.md` Section 4, set `design.md` frontmatter `sdd_impl_status: EVAL_PENDING`, and output the copy-pasteable live evaluation command in chat.
 2. Retain `{openspec_root}/specs/<subsystem_id>/code_critic_report.md` on disk as an immutable milestone artifact (do NOT delete).
 3. **Conditional `.test_lock.json` Retention & Unlock**:

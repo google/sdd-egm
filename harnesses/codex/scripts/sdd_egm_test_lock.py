@@ -96,7 +96,7 @@ def _find_repo_root(
     base = Path.cwd()
   search_dir = (base if base.is_dir() else base.parent).resolve()
   for parent in [search_dir] + list(search_dir.parents):
-    if "tests" in parent.parts:
+    if parent.name == "tests":
       continue
     if (
         (parent / ".git").exists()
@@ -306,7 +306,9 @@ def _scan_and_hash_files(
       dirs[:] = [
           dir_name
           for dir_name in dirs
-          if not (Path(root) / dir_name).is_symlink()
+          if dir_name not in IGNORED_DIRS
+          and not dir_name.startswith(LOCK_ARTIFACT_PREFIX)
+          and not (Path(root) / dir_name).is_symlink()
       ]
       for file_name in files:
         candidate_file_path = Path(root) / file_name
@@ -331,10 +333,7 @@ def _scan_and_hash_files(
         rel_path = test_file_path.relative_to(root_path).as_posix()
       except ValueError:
         rel_path = test_file_path.as_posix()
-    try:
-      files_map[rel_path] = _sha256_file(test_file_path)
-    except OSError:
-      continue
+    files_map[rel_path] = _sha256_file(test_file_path)
 
   return files_map
 
@@ -914,8 +913,11 @@ def _restore_from_lock(
     try:
       target = quarantine_dir / rel_path
       target.parent.mkdir(parents=True, exist_ok=True)
-      # Saves a symlink as a symlink rather than copying what it points to.
-      shutil.copy2(source, target, follow_symlinks=False)
+      if source.is_dir() and not source.is_symlink():
+        shutil.copytree(source, target, symlinks=True)
+      else:
+        # Saves a symlink as a symlink rather than copying what it points to.
+        shutil.copy2(source, target, follow_symlinks=False)
     except OSError as exc:
       print(f"QUARANTINE_FAILED: {rel_path} ({exc})")
       unrestored.append(rel_path)
@@ -938,6 +940,8 @@ def _restore_from_lock(
       # Writing through a symlink would overwrite its target instead.
       if destination.is_symlink():
         destination.unlink()
+      elif destination.is_dir():
+        shutil.rmtree(destination)
       destination.parent.mkdir(parents=True, exist_ok=True)
       destination.write_bytes(locked_bytes)
     except OSError:
@@ -968,9 +972,13 @@ def _restore_from_lock(
       if quarantine_dir.exists()
       else ""
   )
-  current_files = _scan_and_hash_files(
-      test_dir, effective_root, lock_file, test_globs
-  )
+  try:
+    current_files = _scan_and_hash_files(
+        test_dir, effective_root, lock_file, test_globs
+    )
+  except OSError as exc:
+    unrestored.append(str(exc))
+    current_files = {}
   if current_files == expected_files and not unrestored:
     print(
         f"TEST_LOCK_RESTORED: {len(set(modified) | set(deleted))} restored and"
@@ -1050,9 +1058,13 @@ def snapshot(
     )
     return 1
 
-  files_map = _scan_and_hash_files(
-      resolved_test_dir, effective_root, lock_file, globs
-  )
+  try:
+    files_map = _scan_and_hash_files(
+        resolved_test_dir, effective_root, lock_file, globs
+    )
+  except OSError as err:
+    print(f"LOCK_SCAN_ERROR: {err}")
+    return 1
   if not files_map and not allow_empty:
     print(
         f"EMPTY_TEST_LOCK: No test files found under {resolved_test_dir}"
@@ -1101,6 +1113,7 @@ def verify(
     lock_file: Path,
     repo_root: Optional[Path] = None,
     test_globs: Optional[Sequence[str]] = None,
+    expected_digest: Optional[str] = None,
 ) -> int:
   """Verifies test files against the SHA-256 lock manifest and restores on tampering.
 
@@ -1108,8 +1121,10 @@ def verify(
     test_dir: Target test directory to verify against the lock manifest.
     lock_file: Path to the existing JSON lock manifest.
     repo_root: Optional explicit workspace root path override.
-    test_globs: Optional fnmatch patterns; when given they must equal the
+    test_globs: Optional fnmatch patterns; when given their set must equal the
       patterns recorded in the lock.
+    expected_digest: Optional expected LOCK_DIGEST hex string; fails closed on
+      mismatch before verifying files.
 
   Returns:
     0 if all test files match the recorded SHA-256 digests; 1 on boundary,
@@ -1145,7 +1160,16 @@ def verify(
     print(f"LOCK_FILE_CORRUPTED: {lock_file} ({error})")
     return 1
 
-  print(f"LOCK_DIGEST: {_lock_digest(lock_file)}")
+  actual_digest = _lock_digest(lock_file)
+  print(f"LOCK_DIGEST: {actual_digest}")
+  if expected_digest is not None:
+    expected_norm = expected_digest.strip().lower()
+    if actual_digest.lower() != expected_norm:
+      print(
+          f"LOCK_DIGEST_MISMATCH: expected={expected_norm}"
+          f" actual={actual_digest}"
+      )
+      return 1
 
   if not isinstance(manifest, dict):
     print(
@@ -1216,7 +1240,7 @@ def verify(
     read_locked_bytes = _git_reader(effective_root, restore_commit)
     source_label = restore_commit[:12]
 
-  if test_globs and list(test_globs) != recorded_globs:
+  if test_globs and set(test_globs) != set(recorded_globs):
     print(
         f"LOCK_FILE_SCHEMA_ERROR: --test-glob {list(test_globs)} does not match"
         f" the locked test_globs {recorded_globs}"
@@ -1280,22 +1304,34 @@ def verify(
       )
       return 1
 
-  current_files = _scan_and_hash_files(
-      resolved_test_dir, effective_root, lock_file, recorded_globs
-  )
+  try:
+    current_files = _scan_and_hash_files(
+        resolved_test_dir, effective_root, lock_file, recorded_globs
+    )
+  except OSError as err:
+    print(f"LOCK_SCAN_ERROR: {err}")
+    return 1
 
   modified: List[str] = []
   deleted: List[str] = []
   added: List[str] = []
+  replaced_dirs: List[str] = []
 
   for expected_path, expected_hash in expected_files.items():
     if expected_path not in current_files:
-      deleted.append(expected_path)
+      candidate_path = effective_root / expected_path
+      if candidate_path.is_dir() and not candidate_path.is_symlink():
+        modified.append(expected_path)
+        replaced_dirs.append(expected_path)
+      else:
+        deleted.append(expected_path)
     elif current_files[expected_path] != expected_hash:
       modified.append(expected_path)
 
   for current_path in current_files:
     if current_path not in expected_files:
+      if any(current_path.startswith(d + "/") for d in replaced_dirs):
+        continue
       added.append(current_path)
 
   # Symlinks are never hashed, so report them here: a locked file replaced by
@@ -1494,6 +1530,12 @@ def main(argv: Optional[List[str]] = None) -> int:
       metavar="PATTERN",
       help="Must match the --test-glob values the lock was created with",
   )
+  verify_parser.add_argument(
+      "--expected-digest",
+      dest="expected_digest",
+      default=None,
+      help="Optional expected LOCK_DIGEST hex string; exits 1 on mismatch",
+  )
 
   unlock_parser = subparsers.add_parser(
       "unlock", help="Remove test lock manifest"
@@ -1529,7 +1571,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         args.backup_dir,
     )
   elif args.subcommand == "verify":
-    return verify(args.test_dir, args.lock_file, args.repo_root, args.test_globs)
+    return verify(
+        args.test_dir,
+        args.lock_file,
+        args.repo_root,
+        args.test_globs,
+        args.expected_digest,
+    )
   elif args.subcommand == "unlock":
     return unlock(args.lock_file, args.repo_root, args.backup_dir)
 

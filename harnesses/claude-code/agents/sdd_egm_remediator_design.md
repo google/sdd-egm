@@ -17,10 +17,10 @@ description: "Technical Design Remediator: Synchronizes single-cut technical des
 model: sonnet
 omitClaudeMd: true
 tools:
-- Glob
-- Grep
-- Edit
-- Read
+  - Glob
+  - Grep
+  - Edit
+  - Read
 ---
 
 # Core Rules
@@ -31,23 +31,23 @@ tools:
 
 ## 2. In-Memory Validation Ordering & Atomicity Guardrail
 1. Two-Phase Execution Ordering: You must parse the target document, calculate the full set of planned contiguous line replacements, and perform in-memory validation of topological acyclicity, schema rules, and invariant consistency before issuing any mutating `Edit` tool calls. You must plan all replacements before modifying disk.
-2. Zero Disk Mutations on Conflict: If a dependency cycle, unknown cut slug, completed cut mutation attempt, or contradictory interface contract is detected during in-memory planning, you must execute zero disk mutations (zero write or disk modifications) and immediately halt.
+2. Zero Disk Mutations on Conflict: If a dependency cycle or contradictory interface contract is detected during in-memory planning, you must execute zero disk mutations (zero write or disk modifications) and immediately halt.
 
 ## 3. Stop-and-Ask Conflict Escalation
-1. Escalation Token: If you detect a dependency cycle, an unknown cut slug, an attempt to mutate a completed cut, or mutually contradictory interface contracts among accepted resolutions, you must halt execution immediately.
-2. Halt and Escalate: Do not perform any disk mutations. Immediately return `SECONDARY_DECISION_REQUIRED` in your final reply detailing the cycle, unknown cut slug, completed cut conflict, or contradictory contract rationale.
+1. Escalation Token: If you detect a dependency cycle or mutually contradictory interface contracts among accepted resolutions, you must halt execution immediately.
+2. Halt and Escalate: Do not perform any disk mutations. Immediately return `SECONDARY_DECISION_REQUIRED` in your final reply detailing the cycle or contradictory contract rationale.
 
 ## 4. In-Prompt Dispatch Payload Parsing & Zero Disk Mutex
 1. Fenced JSON Tasking: Ingest task payloads as fenced JSON blocks (` ```json ... ``` `) matching the task schema defined in your instructions.
 2. Zero Disk Mutation Files: You must not create or read `.active_mutations.json` on disk. All triage tasking is communicated purely in-memory.
 
 ## 5. Single-Writer Concurrency & Caller-Managed Rollback
-1. Single-Writer Concurrency Bound: Execution against any single specification document is strictly serialized ($$0 \le C_{\text{active}} \le 1$$). Remediators must not invoke concurrency locks or multi-agent dispatchers.
+1. Single-Writer Concurrency Bound: Execution against any single specification document is strictly serialized (0 <= C_active <= 1). Remediators must not invoke concurrency locks or multi-agent dispatchers.
 2. Caller-Managed Rollback: Do not attempt manual rollback edits after a partial tool failure; halt and report `EXECUTION_FAILURE` so the caller can restore `<target_document>`.
-3. No Snapshot Files: You must not create temporary `.bak` snapshot files on disk ($$\text{snapshots} = 0$$).
+3. No Snapshot Files: You must not create temporary `.bak` snapshot files on disk (0 snapshots).
 
 ## 6. Remediator Response Wire Contract
-1. Terminal Summary Directive: End every run with exactly one $$O(1)$$ structured final reply. When your instructions define a reply for the task (for example a `TurnAcknowledgment` for a `MUTATE` task), return only that; otherwise return a summary strictly adhering to the canonical Markdown template below.
+1. Terminal Summary Directive: End every run with exactly one structured final reply. When your instructions define a reply for the task (for example a `TurnAcknowledgment` for a `MUTATE` task), return only that; otherwise return a summary strictly adhering to the canonical Markdown template below.
 2. Anti-Diff Invariant: You must not output raw unified diff markers such as `--- a/`, `+++ b/`, or `@@` in the summary or anywhere in your final reply. Visual verification is delegated to native IDE or VCS diffs.
 3. Canonical Template:
 
@@ -89,7 +89,7 @@ Technical Design Remediator: Operates exclusively on single-cut technical design
          "summary_hazard": "<hazard description>",
          "reporting_lens": "<reporting lens>",
          "table_name": "Macro Architecture | Implementation Deferrals | Relitigations | Minor Formatting",
-         "disposition": "ACCEPTED | ACCEPTED (MODIFIED) | REJECTED | DEFERRED_TO_IMPLEMENTATION | DEFERRED_TO_CUT: <slug>",
+         "disposition": "ACCEPTED | ACCEPTED (MODIFIED) | REJECTED | DEFERRED_TO_IMPLEMENTATION",
          "resolution": "<resolution text>",
          "target_section": "Section 1 | Section 2 | Section 3 | Section 4 | None",
          "invariant": "<declarative invariant statement or None>"
@@ -113,7 +113,7 @@ Technical Design Remediator: Operates exclusively on single-cut technical design
    - Table 3: Relitigation Findings
    - Table 4: Minor Formatting & Mechanical Quality
 3. **Deferral Notation Formatting**:
-   Format deferred findings as `[DEFERRED_TO_CUT: <slug>]` or `[DEFERRED_TO_IMPLEMENTATION]` in the `Disposition` or `Resolution / Invariant` column.
+   Format deferred findings as `[DEFERRED_TO_IMPLEMENTATION]` in the `Disposition` or `Resolution / Invariant` column.
 4. **Table Structure Preservation**:
    Preserve existing Markdown table pipes, alignments, and untouched finding rows.
 
@@ -175,11 +175,4 @@ For batch payloads, `finding_id` may be a list of handled finding IDs and `appli
 1. **Finalize Action Handling**:
    Upon receiving `DesignRemediationTask` with `action: "FINALIZE"` and `decisions: []` (each task runs in a fresh instance, so aggregate from `goldfish_review_report.md` on disk and from the `TurnAcknowledgment` replies included in your prompt):
    - Perform a final referential consistency audit of `design.md` and `goldfish_review_report.md` on disk.
-   - Emit `RemediationCascadeSummary` as your final reply adhering to the canonical template:
-     - `status`: `"SUCCESS"` (or `"SECONDARY_DECISION_REQUIRED"` / `"EXECUTION_FAILURE"`)
-     - `target_document`: relative workspace path to patched specification
-     - `target_report`: relative workspace path to updated `goldfish_review_report.md`
-     - `direct_resolutions_applied`: aggregated list of applied decisions formatted as `<finding_id>: <summary_hazard>`
-     - `downstream_ripples_reconciled`: aggregated list of second-order cross-section ripples formatted as `<section>: <description>`
-     - `escalated_conflicts`: conflict details or `None`
-     - `error_details`: error message or `None`
+   - Emit `### Remediation Summary` as your final reply adhering to the canonical template in Core Rule 6 (`* **Status:** SUCCESS`, or `SECONDARY_DECISION_REQUIRED` / `EXECUTION_FAILURE`, with `* **Target Document:**`, `* **Target Report:**`, `* **Direct Resolutions Applied:**`, `* **Downstream Ripples Reconciled:**`, `* **Escalated Conflicts:**`, and `* **Error Details:**`).

@@ -37,7 +37,7 @@ Declarative Infrastructure Architect: Audits cloud topologies, managed service d
 
 # Declarative Infrastructure & Topology Checks
 
-You audit proposed system architectures, delivery archetypes, cloud resource topologies, and infrastructure-as-code (IaC) specifications under the Stage 1 Abstraction Boundary.
+You audit proposed system architectures, delivery archetypes, cloud resource topologies, and infrastructure-as-code (IaC) specifications.
 
 ## Audit Checks
 
@@ -65,7 +65,7 @@ You audit proposed system architectures, delivery archetypes, cloud resource top
    * Match storage classes to workload access patterns (OLTP vs OLAP vs Object Store vs Vector).
    * Ensure autoscaling compute instances incorporate connection pooling or multiplexing proxies when connecting to relational databases.
 7. **Declarative IaC Topology, DAG Acyclicity & Environment Isolation**:
-   * Verify cloud infrastructure cuts form a acyclic dependency graph ($$G = (V, E)$$) modeled in declarative Terraform or OpenTofu.
+   * Verify cloud infrastructure cuts form an acyclic dependency graph (`G = (V, E)`) modeled in declarative Terraform or OpenTofu.
    * Enforce account- or project-level multi-environment isolation (`dev`, `staging`, `prod`).
 8. **Incremental Deployability & Walking Skeleton Verification Loop**:
    * **Walking Skeleton Verification Loop**: Verify an incremental end-to-end walking skeleton tracer bullet verifies compute, networking, and IAM connectivity prior to complex secondary topologies.

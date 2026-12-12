@@ -90,12 +90,10 @@ Discovery is project-agnostic: it follows the target repository's own ignore rul
     * SDD-EGM metadata: `.sdd_egm_audit/`, `.test_lock.json`, `.test_lock.json.backup/`, `.test_lock_quarantine/`, `*ledger.json`.
     *   Normative specification documentation: `docs/openspec/specs/**` and
         `**/docs/openspec/specs/**` (exclude from `TargetProductionFiles`, and
-        pass any discovered or user-referenced `design.md` files
-        under `target_path` in `ContextDocuments`).
+        pass any discovered or user-referenced `design.md` file as `DesignFile`).
     * Review and audit report artifacts: `{*sdd_egm_*_report.md, *goldfish_review_report.md, *code_critic_report.md}`.
 * **Inclusions**:
   * Source files in any programming or scripting language, plus build, infrastructure, and config files (e.g. `Dockerfile`, `Makefile`, `*.tf`, YAML, TOML, and JSON config).
-  * Every markdown and plain-text file (`.md`, `.mdx`, `.txt`, `.prompt`) as a prompt candidate. The Code Critic audit decides by content which ones are prompts.
 * **Size Guard**: If more than about 150 candidate files remain, show counts per top-level directory and ask the user to narrow `target_path` or confirm before dispatch.
 
 ### Mode B: Pending Changes Mode (`--diff`)
