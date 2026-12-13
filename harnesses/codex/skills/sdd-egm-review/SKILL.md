@@ -93,6 +93,7 @@ Challenge assumptions, surface edge cases and trade-offs before agreeing, and le
    * Inspect existing `TargetArtifact` on disk if present.
    * On Iteration 1 when `TargetArtifact` does not exist or contains zero findings, `InitialFindingIdSeed` evaluates to `1`.
    * On Iteration N >= 2, inspect existing findings in `TargetArtifact` and calculate `InitialFindingIdSeed` as `max(REV-XXX) + 1`.
+   * On Iteration N >= 2, also run `python3 "<plugin_root>/scripts/sdd_egm_triage_log.py" --review-report "<TargetArtifact>"`. It writes `review_triage_log.md` next to the report (`<plan_stem>_review_triage_log.md` in Arbitrary Plan Mode): one row for every finding that already has a decision. When that file exists afterwards, add its path to `ContextDocuments`, so that the reviewers see the earlier decisions of this review and do not re-argue them.
 
 2. **Invoke Review Synthesizer**:
    * Launch `sdd_egm_synthesizer_review` via fresh-context `spawn_agent`, prepending the `<plugin_root>/agents/sdd_egm_synthesizer_review.md` persona preamble ahead of the canonical `ReviewDispatchPayload` JSON payload:
@@ -102,7 +103,7 @@ Challenge assumptions, surface edge cases and trade-offs before agreeing, and le
        "TargetFile": "<resolved_target_file>",
        "TargetArtifact": "<resolved_target_artifact>",
        "TargetArchetype": "<sdd_cut_archetype_or_null>",
-       "ContextDocuments": ["<architecture_brief_and_triage_log_or_empty>"],
+       "ContextDocuments": ["<architecture_brief_triage_log_and_review_triage_log_or_empty>"],
        "InitialFindingIdSeed": 1
      }
      ```

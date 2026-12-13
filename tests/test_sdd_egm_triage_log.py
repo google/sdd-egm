@@ -605,5 +605,165 @@ class CodexTriageLogStatsTest(_TriageLogStatsTests, unittest.TestCase):
   HARNESS = "codex"
 
 
+_REVIEW_REPORT_HEAD = (
+    "# Goldfish Review Swarm Report: Demo Design\n"
+    "\n"
+    "## Iteration 1 Review Findings\n"
+    "\n"
+    "### Table 1: Accepted & Deferred Fixes\n"
+    "| Finding ID | Severity | Hazard Summary | Lens | Disposition |"
+    " Author Resolution |\n"
+    "| :--- | :--- | :--- | :--- | :--- | :--- |\n"
+)
+_REV_ROW_ACCEPTED = (
+    "| REV-001 | 🔴 Blocker | Missing lock check | `sdd_egm_gr_boundary`"
+    " | ACCEPTED | Added lock guard in Section 3. |"
+)
+_REV_ROW_PROPOSAL_FALLBACK = (
+    "| Finding ID | Severity | Hazard Summary | Lens | Required Safeguard"
+    " | Disposition | Author Resolution |\n"
+    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+    "| `REV-002` | 🟡 Major | Unbounded retry | `sdd_egm_gr_hostile_critic`"
+    " | Cap retries at 3. | REJECTED | |\n"
+)
+_REV_ROW_UNDECIDED = (
+    "| REV-003 | 🟡 Major | Still open | `sdd_egm_gr_zoom_out`"
+    " | — | |\n"
+)
+_REV_ROW_PENDING = (
+    "| REV-004 | 🟢 Nit | Still pending | `sdd_egm_gr_comprehension`"
+    " | pending | Not decided yet |\n"
+)
+
+
+class _TriageLogReviewReportTests(_PluginScripts):
+  """Writing review_triage_log.md from goldfish_review_report.md."""
+
+  def setUp(self) -> None:
+    super().setUp()
+    self._dir = tempfile.TemporaryDirectory()
+    self.addCleanup(self._dir.cleanup)
+    self.root = Path(self._dir.name)
+    self.report = self.root / self.triage_log.REVIEW_REPORT_NAME
+    self.review_log = self.root / self.triage_log.REVIEW_LOG_NAME
+
+  def test_review_log_path_naming(self) -> None:
+    """Derives the review triage log filename from standard and custom report names."""
+    self.assertEqual(
+        self.triage_log.review_log_path(
+            self.root / "goldfish_review_report.md"
+        ),
+        self.root / "review_triage_log.md",
+    )
+    self.assertEqual(
+        self.triage_log.review_log_path(
+            self.root / "my_plan_goldfish_review_report.md"
+        ),
+        self.root / "my_plan_review_triage_log.md",
+    )
+    self.assertEqual(
+        self.triage_log.review_log_path(self.root / "custom_report.md"),
+        self.root / "custom_report_triage_log.md",
+    )
+
+  def test_review_rows_filters_undecided_fences_and_dedups(self) -> None:
+    """Extracts decided rows once, skips fences/undecided rows, and falls back to Proposal."""
+    report_text = (
+        _REVIEW_REPORT_HEAD
+        + _REV_ROW_ACCEPTED
+        + "\n"
+        + _REV_ROW_UNDECIDED
+        + _REV_ROW_PENDING
+        + "| `REV-001` | 🟢 Nit | Duplicate later row | `sdd_egm_gr_zoom_out`"
+        + " | REJECTED | Should be ignored |\n"
+        + "\n```markdown\n"
+        + "| Finding ID | Severity | Hazard Summary | Lens | Disposition |"
+        + " Author Resolution |\n"
+        + "| :--- | :--- | :--- | :--- | :--- | :--- |\n"
+        + "| REV-999 | 🔴 Blocker | Fenced example | `sdd_egm_gr_boundary`"
+        + " | ACCEPTED | Ignore fenced table |\n"
+        + "```\n\n"
+        + "### Table 2: Deferred\n"
+        + _REV_ROW_PROPOSAL_FALLBACK
+    )
+    rows = self.triage_log.review_rows(report_text)
+    self.assertEqual(len(rows), 2)
+    self.assertIn("| REV-001 |", rows[0])
+    self.assertIn("Added lock guard in Section 3.", rows[0])
+    self.assertIn("| REV-002 |", rows[1])
+    self.assertIn("Proposal: Cap retries at 3.", rows[1])
+
+  def test_sync_review_log_skips_when_empty_then_writes_and_checks(
+      self,
+  ) -> None:
+    """Skips empty reports, creates logs on decided findings, and supports --check."""
+    self.report.write_text(
+        _REVIEW_REPORT_HEAD + _REV_ROW_UNDECIDED, encoding="utf-8"
+    )
+    code, msgs = self.triage_log.sync_review_log(self.report)
+    self.assertEqual(code, 0)
+    self.assertIn("not written", msgs[0])
+    self.assertFalse(self.review_log.exists())
+
+    self.report.write_text(
+        _REVIEW_REPORT_HEAD + _REV_ROW_ACCEPTED + "\n", encoding="utf-8"
+    )
+    stale_code, _ = self.triage_log.sync_review_log(self.report, check=True)
+    self.assertEqual(stale_code, 1)
+    self.assertFalse(self.review_log.exists())
+
+    write_code, write_msgs = self.triage_log.sync_review_log(self.report)
+    self.assertEqual(write_code, 0)
+    self.assertIn("Create", write_msgs[0])
+    log_text = self.review_log.read_text(encoding="utf-8")
+    self.assertTrue(log_text.startswith("# Review Triage Log: Demo Design\n"))
+    self.assertIn("REV-001", log_text)
+
+    clean_code, clean_msgs = self.triage_log.sync_review_log(
+        self.report, check=True
+    )
+    self.assertEqual(clean_code, 0)
+    self.assertIn("up to date", clean_msgs[0])
+
+  def test_main_review_report_cli_and_error_cases(self) -> None:
+    """Exercises CLI --review-report exit codes and rejects --json combinations."""
+    self.assertEqual(
+        self.triage_log.main(["--review-report", str(self.report)]), 2
+    )
+    self.report.write_text(
+        _REVIEW_REPORT_HEAD + _REV_ROW_ACCEPTED + "\n", encoding="utf-8"
+    )
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+      self.assertEqual(
+          self.triage_log.main(["--review-report", str(self.report)]), 0
+      )
+    self.assertIn("Create review_triage_log.md", out.getvalue())
+    self.assertEqual(
+        self.triage_log.main(["--review-report", str(self.report), "--check"]),
+        0,
+    )
+    with self.assertRaises(SystemExit):
+      self.triage_log.main(["--review-report", str(self.report), "--json"])
+
+
+class AntigravityTriageLogReviewReportTest(
+    _TriageLogReviewReportTests, unittest.TestCase
+):
+  HARNESS = "antigravity"
+
+
+class ClaudeCodeTriageLogReviewReportTest(
+    _TriageLogReviewReportTests, unittest.TestCase
+):
+  HARNESS = "claude-code"
+
+
+class CodexTriageLogReviewReportTest(
+    _TriageLogReviewReportTests, unittest.TestCase
+):
+  HARNESS = "codex"
+
+
 if __name__ == "__main__":
   unittest.main()

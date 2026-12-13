@@ -13,14 +13,21 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Keeps architecture triage decisions in a log file next to the brief.
+"""Keeps triage decisions in log files that later reviews can read.
 
 The architecture review records one row per triage decision. The rows live in
 `architecture_triage_log.md`, next to `architecture_brief.md`, so that the
 brief stays readable. Section 4 of the brief only links to the log.
 
+The design review records its decisions in `goldfish_review_report.md`, which
+grows large. Before a later review round, --review-report copies every
+finding that already has a decision into `review_triage_log.md` next to the
+report, one row each, so that reviewers can read the decisions without the
+whole report.
+
 Usage:
   sdd_egm_triage_log.py --brief PATH [--check]
+  sdd_egm_triage_log.py --review-report PATH [--check]
   sdd_egm_triage_log.py --stats PATH [PATH ...] [--json]
 
 Without --check, --brief mode:
@@ -37,6 +44,13 @@ Section 4 whose heading does not name decisions or triage is left untouched.
 
 With --check it writes nothing, prints what it would do, and exits 1 if
 anything would change.
+
+With --review-report it rewrites `review_triage_log.md` (for a report named
+`<stem>_goldfish_review_report.md`, `<stem>_review_triage_log.md`) from the
+report: every table row whose Disposition cell is filled, in report order.
+The log is a copy; decisions are recorded in the report. When no finding has
+a decision yet it writes nothing. With --check it writes nothing and exits 1
+if the log would change.
 
 With --stats it aggregates per-lens finding dispositions (Accepted, Deferred,
 Rejected, Unresolved) across one or more report files or directories without
@@ -74,6 +88,10 @@ _LOG_INTRO = (
     "later decision that overturns an earlier one gets its own row."
 )
 _LOG_LINK = f"]({LOG_NAME})"
+REVIEW_REPORT_NAME = "goldfish_review_report.md"
+REVIEW_LOG_NAME = "review_triage_log.md"
+_REVIEW_TITLE_RE = re.compile(r"^#\s+Goldfish Review Swarm Report\s*:?\s*(.*)$")
+_UNDECIDED_CELLS = frozenset({"", "-", "—", "none", "n/a", "pending", "open"})
 
 _SECTION_4_RE = re.compile(r"^##\s+4(?:\.|\s)")
 _NUMBERED_SECTION_RE = re.compile(r"^##\s+[0-9]+(?:\.|\s)")
@@ -375,6 +393,172 @@ def sync(brief_path: Path, check: bool = False) -> Tuple[int, List[str]]:
   return 0, messages
 
 
+def review_log_path(report_path: Path) -> Path:
+  """Returns where the review triage log of a review report lives."""
+  name = report_path.name
+  if name.endswith(REVIEW_REPORT_NAME):
+    return report_path.with_name(
+        name[: -len(REVIEW_REPORT_NAME)] + REVIEW_LOG_NAME
+    )
+  return report_path.with_name(f"{report_path.stem}_triage_log.md")
+
+
+def _column(headers: List[str], *needles: str) -> Optional[int]:
+  """Returns the index of the first header that contains one of the needles."""
+  for index, header in enumerate(headers):
+    if any(needle in header for needle in needles):
+      return index
+  return None
+
+
+def _cell(row_cells: List[str], index: Optional[int]) -> str:
+  """Returns stripped cell text for `index`, or empty string when missing."""
+  return (
+      row_cells[index] if index is not None and index < len(row_cells) else ""
+  )
+
+
+def review_rows(report_text: str) -> List[str]:
+  """Returns one triage-log row per decided finding of a review report.
+
+  Args:
+    report_text: Full text of goldfish_review_report.md.
+
+  Returns:
+    Rows in the six-column shape of `TABLE_HEADER`, in report order, for
+    every table row outside code fences whose Disposition cell is filled. A
+    finding ID that appears again later is kept once, with its first row.
+    When a decided row has no resolution text, the proposal it decided on
+    stands in, so that the row still says what the decision was about.
+  """
+  rows: List[str] = []
+  seen = set()
+  lines = report_text.splitlines()
+  fence_char: Optional[str] = None
+  fence_len = 0
+  idx = 0
+  while idx < len(lines):
+    line = lines[idx]
+    fence_match = _FENCE_RE.match(line)
+    if fence_match:
+      marker = fence_match.group(1)
+      if fence_char is None:
+        fence_char = marker[0]
+        fence_len = len(marker)
+      elif marker[0] == fence_char and len(marker) >= fence_len:
+        fence_char = None
+        fence_len = 0
+      idx += 1
+      continue
+    if fence_char is not None or not _is_table_line(line):
+      idx += 1
+      continue
+    stop = idx
+    while stop < len(lines) and _is_table_line(lines[stop]):
+      stop += 1
+    block = lines[idx:stop]
+    idx = stop
+    sep_pos = next(
+        (i for i, row in enumerate(block) if _is_separator_row(row)), None
+    )
+    if sep_pos is None or sep_pos == 0:
+      continue
+    headers = [cell.strip().lower() for cell in _cells(block[sep_pos - 1])]
+    disposition = _column(headers, "disposition")
+    if disposition is None or not headers or "id" not in headers[0]:
+      continue
+    severity = _column(headers, "severity")
+    lens = _column(headers, "lens")
+    hazard = _column(headers, "hazard", "summary")
+    proposal = _column(headers, "safeguard", "proposal")
+    resolution = _column(headers, "resolution")
+    for row in block[sep_pos + 1 :]:
+      if _is_separator_row(row):
+        continue
+      cells = _cells(row)
+      finding_id = _normalize_id(_cell(cells, 0))
+      decided = re.sub(r"[*_`]", "", _cell(cells, disposition)).strip().lower()
+      if not finding_id or decided in _UNDECIDED_CELLS or finding_id in seen:
+        continue
+      seen.add(finding_id)
+      outcome = _cell(cells, resolution)
+      if not outcome and _cell(cells, proposal):
+        outcome = f"Proposal: {_cell(cells, proposal)}"
+      rows.append(
+          f"| {finding_id} | {_cell(cells, severity)} |"
+          f" {_cell(cells, hazard)} | {_cell(cells, lens)} |"
+          f" {_cell(cells, disposition)} | {outcome} |"
+      )
+  return rows
+
+
+def review_log_text(
+    report_path: Path, report_text: str, rows: List[str]
+) -> str:
+  """Returns the full text of the review triage log for a report."""
+  title = "# Review Triage Log"
+  for line in report_text.splitlines():
+    match = _REVIEW_TITLE_RE.match(line)
+    if match:
+      if match.group(1).strip():
+        title = f"{title}: {match.group(1).strip()}"
+      break
+  intro = (
+      "Decisions made in earlier rounds of the design review, one row per"
+      f" finding, copied from [`{report_path.name}`]({report_path.name})."
+      " Later review rounds treat every row as settled. This file is"
+      " rewritten from the report before each new round: record decisions in"
+      " the report, not here."
+  )
+  body = "".join(f"{row}\n" for row in rows)
+  return f"{title}\n\n{intro}\n\n{TABLE_HEADER}\n{TABLE_SEPARATOR}\n{body}"
+
+
+def sync_review_log(
+    report_path: Path, check: bool = False
+) -> Tuple[int, List[str]]:
+  """Rewrites the review triage log from a design review report.
+
+  Args:
+    report_path: Path to goldfish_review_report.md.
+    check: When True, write nothing and only report.
+
+  Returns:
+    (exit_code, messages): 0 when the log is written or already current, 1
+    when `check` found that it would change, 2 when a file cannot be read.
+
+  Side Effects:
+    Unless `check` is set, creates or rewrites the log next to the report.
+    Writes nothing while no finding has a decision and no log exists.
+  """
+  try:
+    report_text = report_path.read_text(encoding="utf-8")
+  except (OSError, UnicodeDecodeError) as error:
+    return 2, [f"Cannot read {report_path}: {error}"]
+  log_path = review_log_path(report_path)
+  rows = review_rows(report_text)
+  current: Optional[str] = None
+  if log_path.exists():
+    try:
+      current = log_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+      return 2, [f"Cannot read {log_path}: {error}"]
+  if not rows and current is None:
+    return 0, [
+        f"No finding in {report_path.name} has a decision yet;"
+        f" {log_path.name} not written."
+    ]
+  new_text = review_log_text(report_path, report_text, rows)
+  if new_text == current:
+    return 0, [f"{log_path.name} is up to date ({len(rows)} decision(s))."]
+  verb = "Create" if current is None else "Update"
+  message = f"{verb} {log_path.name} with {len(rows)} decision(s)."
+  if check:
+    return 1, [message]
+  log_path.write_text(new_text, encoding="utf-8")
+  return 0, [message]
+
+
 def _classify_disposition(raw: str) -> str:
   """Classifies a raw Disposition cell into accepted/deferred/rejected/unresolved."""
   cleaned = re.sub(r"[*_`]", "", raw).strip().upper()
@@ -590,16 +774,24 @@ def format_stats_text(payload: Dict[str, object]) -> str:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-  """Parses the command line and runs `sync` or `--stats`."""
+  """Parses the command line and runs `sync`, `sync_review_log`, or `--stats`."""
   parser = argparse.ArgumentParser(
       description=(
           "Creates the architecture triage log next to the brief, moves "
-          "decision rows out of an older brief's Section 4, or aggregates "
+          "decision rows out of an older brief's Section 4, writes the "
+          "review triage log from a design review report, or aggregates "
           "per-lens precision stats across review reports."
       )
   )
   mode = parser.add_mutually_exclusive_group(required=True)
   mode.add_argument("--brief", help="Path to architecture_brief.md.")
+  mode.add_argument(
+      "--review-report",
+      help=(
+          "Path to goldfish_review_report.md; writes review_triage_log.md"
+          " next to it."
+      ),
+  )
   mode.add_argument(
       "--stats",
       nargs="+",
@@ -610,7 +802,10 @@ def main(argv: Optional[List[str]] = None) -> int:
   parser.add_argument(
       "--check",
       action="store_true",
-      help="Write nothing; exit 1 if anything would change (use with --brief).",
+      help=(
+          "Write nothing; exit 1 if anything would change (use with --brief"
+          " or --review-report)."
+      ),
   )
   parser.add_argument(
       "--json",
@@ -620,7 +815,7 @@ def main(argv: Optional[List[str]] = None) -> int:
   args = parser.parse_args(argv)
   if args.stats is not None:
     if args.check:
-      parser.error("--check can only be used with --brief.")
+      parser.error("--check can only be used with --brief or --review-report.")
     exit_code, payload, err = compute_stats([Path(p) for p in args.stats])
     if exit_code != 0:
       print(err, file=sys.stderr)
@@ -633,6 +828,13 @@ def main(argv: Optional[List[str]] = None) -> int:
 
   if args.json:
     parser.error("--json can only be used with --stats.")
+  if args.review_report is not None:
+    exit_code, messages = sync_review_log(
+        Path(args.review_report), check=args.check
+    )
+    for message in messages:
+      print(message, file=sys.stderr if exit_code == 2 else sys.stdout)
+    return exit_code
   exit_code, messages = sync(Path(args.brief), check=args.check)
   for message in messages:
     print(message)
