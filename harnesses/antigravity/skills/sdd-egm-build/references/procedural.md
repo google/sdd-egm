@@ -67,7 +67,7 @@ This guide drives both code-delivering archetypes (`module` and `container_servi
      *(Omit optional delta keys such as `ModifiedTestFiles`, `TestDiff`, `ActiveRequirements`, or `TestRunnerConfig` when not applicable on Iteration 1, and `RepoRulesFiles` when the repository has no rules files.)*
    * Read the synthesizer's JSON completion envelope: `Status` (`APPROVED` | `CHANGES_REQUESTED` | `ESCALATE_SPEC_CONFLICT`), `ReportPath`, `BlockerCount`, `MajorCount` (and optional `ConflictSummary`).
 2. **Test Remediation, True-Red Re-Check & Diff-Scoped Re-Audit (Step 3.5)**:
-   * **Spec-Conflict Escalation**: If `Status == "ESCALATE_SPEC_CONFLICT"` (or `sdd_egm_red_implementer` reports `Outcome: IMPASSE_SPEC_AMBIGUITY`), halt Step 3 immediately and present the exact conflict/spec ambiguity to the engineer via `ask_question` instead of looping.
+   * **Spec-Conflict Escalation**: If `Status == "ESCALATE_SPEC_CONFLICT"` (or `sdd_egm_red_implementer` reports `Outcome: IMPASSE_SPEC_AMBIGUITY`), halt Step 3 immediately and follow **§Mid-Build Design Amendment** below instead of looping.
    * If `Status == "CHANGES_REQUESTED"`, reuse `sdd_egm_red_implementer` by sending the blocking (`🔴 Blocker`) and actionable (`🟡 Major`) findings via `send_message(Recipient=red_worker_id, Message=...)`. Do **NOT** dispatch `🟢 Nit` findings on untouched sibling test files—leave untouched sibling files byte-identical to prevent Nit churn.
    * After Red finishes remediation, **re-verify True Red execution** on the modified tests (and green on preserved baseline tests) before running `amend_files(<modified_test_files>)` (Step 1.1) to update only test files in the Red baseline commit.
    * Re-run `sdd_egm_synthesizer_test_audit` with incremented `Iteration`, `ModifiedTestFiles` scoped strictly to the files edited during remediation, `FileStatus` marking untouched cut unit/eval files `"unchanged"` (so unchanged tiers like `eval_rigor` are pruned cleanly), and updated `TestDiff` until `Status == "APPROVED"`.
@@ -78,7 +78,7 @@ This guide drives both code-delivering archetypes (`module` and `container_servi
    * Spawn `sdd_egm_green_implementer` via `invoke_subagent` (with `TypeName`, `Role`, and `Prompt`) passing `design.md`, the read-only test paths, and the stub files Red staged (a starting point, not a limit: Green lays out the production code itself and lists every file it creates or changes under `What changed`), and store `green_worker_id` (`ConversationId`) for inner-loop reuse via `send_message` within Step 4 (`Step 4a` / `Step 4b`; Step 5 repair rounds spawn a fresh `sdd_egm_green_implementer`).
    * Put the `RepoRulesFiles` line (Step 2.1) in this prompt and in every later Green prompt, Step 5 repair rounds included. End this prompt, and the first prompt to every fresh `sdd_egm_green_implementer` spawned in Step 5, with the `DefaultRules` block (Step 2.1).
 2. **Orchestrator Impasse, Broken-Test Amendment (Step 4.5) & Tampering Interception**:
-   * Follow `SKILL.md` Step 4 Track A.2 on every iteration (`IMPASSE_BROKEN_TEST` handling and `sdd_egm_test_lock.py verify`).
+   * Follow `SKILL.md` Step 4 Track A.2 on every iteration (`IMPASSE_BROKEN_TEST`, `IMPASSE_SPEC_AMBIGUITY` via **§Mid-Build Design Amendment** below, and `sdd_egm_test_lock.py verify`).
 3. **Step 4a (Fast Offline Inner Loop: Native Unit Tests & Static Linters)**:
    * Iterate offline unit tests and static linters until `100%` pass while verifying `.test_lock.json` on each iteration:
    * Run native unit tests directly:
@@ -123,3 +123,13 @@ This guide drives both code-delivering archetypes (`module` and `container_servi
    * Report container recipe hygiene results in chat.
 3. **Executive Triage & Confirmation 3**:
    * Return to `SKILL.md` Step 5 Track A & B for the Executive Triage Menu, Strict Fix Delegation, and Confirmation 3.
+
+## Mid-Build Design Amendment (On `IMPASSE_SPEC_AMBIGUITY` or `ESCALATE_SPEC_CONFLICT`)
+
+When `sdd_egm_red_implementer` or `sdd_egm_green_implementer` returns `Outcome: IMPASSE_SPEC_AMBIGUITY`, or `sdd_egm_synthesizer_test_audit` returns `Status: ESCALATE_SPEC_CONFLICT`:
+1. **Halt & Present Options (Never Silently Edit `design.md`)**: Stop the active Red/Audit/Green loop immediately without modifying `design.md` or tests. Present the exact contradiction or ambiguity (citing the conflicting `design.md` sections or external constraint), 2–3 concrete resolution options, and the exact proposed `design.md` edit, and wait for explicit engineer approval (via `ask_question` when available, else numbered options in chat).
+2. **Cross-Cut / Brief-Level Escalation Boundary**: If resolving the conflict requires changing cross-cut invariants, cut boundaries, shared schemas/ownership, or anything in `architecture_brief.md`, do **NOT** amend `design.md` or `architecture_brief.md` mid-build—halt cleanly (preserving `sdd_impl_status: NOT_STARTED` and any existing `.test_lock.json`) and direct the engineer to amend upstream via `/sdd-egm-architect-review` (for brief-level changes) or `/sdd-egm-review <subsystem_id>` (for design-level re-review) without reading or invoking those skills.
+3. **Cut-Local Amendment Execution (Only After Explicit Engineer Approval)**:
+   * Apply only the approved cut-local edit to `design.md` (preserving `sdd_impl_status: NOT_STARTED` and unchecked `[ ]` deliverable rows).
+   * Run `python3 "<plugin_root>/scripts/sdd_egm_concordance_lint.py" --target "{openspec_root}/specs/<subsystem_id>/design.md" --structure` and resolve any concordance error before continuing.
+   * If `.test_lock.json` is sealed, unlock it (`sdd_egm_test_lock.py unlock`), delegate updates strictly for the affected test(s) to `sdd_egm_red_implementer`, verify True Red on the updated test(s), run a delta-scoped `sdd_egm_synthesizer_test_audit` on only the modified test file(s) until `APPROVED`, run `amend_files(<modified_test_files>)`, and re-snapshot `.test_lock.json` (recording the new `LOCK_DIGEST`) before resuming Step 4 Green. *(If the ambiguity occurred in Step 2/3 before locking, re-run Step 2.2 True Red and Step 3 delta Test Audit before Confirmation 1.)*
