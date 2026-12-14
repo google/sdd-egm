@@ -45,9 +45,10 @@ engineering tone.
 
 Zero autonomous background execution of `docker build`, `pack`,
 `terraform apply`, or mutating cloud commands is permitted. Stateless,
-side-effect-free inline checks in memory are permitted during discovery, whereas
-creating or leaving production, test, or scratch prototype files on disk outside
-`{openspec_root}/` is prohibited.
+side-effect-free inline checks in memory are permitted during local codebase
+discovery, whereas external CLI/API/runtime probes require explicit engineer
+permission (§1.5) and creating or leaving production, test, or scratch prototype
+files on disk outside `{openspec_root}/` is prohibited.
 
 ---
 
@@ -168,6 +169,14 @@ Conduct focused, 1-by-1 single-question Socratic interviews to align requirement
 2. **Superseding Features**: In the same search, look for recently released platform features (e.g. built-in tools, managed services, new API capabilities) that already do part of what the cut plans to build, or would make it simpler.
 3. **Recording**: Raise the findings as one Socratic question with a lead recommendation. Record the agreed versions, each with its source URL, in the External Versions table in Section 2. Record an adopted feature in Section 2 and a rejected one, with its rationale, in the Section 3 Deferred Options table.
 
+### 1.5 External Boundary Probes (Read-Only)
+
+1. **Applicability & Zero-Probe Fast-Path**: Applies only when the cut depends on an external CLI, HTTP/RPC API, managed service, or platform runtime whose real wire schema, exit code, or runtime behavior affects Section 2 contracts. For purely local or offline cuts with zero external CLI/API/runtime boundaries, skip probing completely (zero extra turns, zero `UNVERIFIED_LIVE_ASSUMPTION` tags).
+2. **Permission First & Read-Only Boundary**: Once external boundaries are identified during Phase 1 (never hijacking Turn 1), ask the engineer's permission in one concise Phase 1 turn, proposing at most 1 fast, strictly **read-only** probe per external boundary (exact command and what schema/behavior it checks). Never invoke external CLIs/APIs/services silently before the engineer approves, and never probe mutating or destructive operations (`create`, `update`, `delete`, `post`, `publish`, `apply`) even if requested—restrict probes strictly to read-only inspection (`--help`, `get`, `list`, `status`, `describe`, `GET`).
+3. **Permitted Local Probes**: Run only approved read-only probe(s) without creating prototype or scratch files outside `{openspec_root}/`. Inspect real output quirks (`null` vs `[]`, wrapper envelopes, pagination keys, exit codes) and pin the verified shapes in `design.md` Section 2.
+4. **Credential- or Access-Gated Boundaries**: When a probe requires API keys, tokens, or network/account access unavailable in the workspace, never ask the engineer to paste secrets into chat. Provide a minimal, copy-pasteable read-only probe snippet in chat reading credentials from environment variables (e.g., `$SERVICE_API_KEY`), ask the engineer to run it locally and paste redacted output (or skip), and record the observed shape in `design.md` Section 2. Keep probe snippets strictly in chat—never put probe scripts or sample code into `design.md`.
+5. **Declined or Unreachable Boundaries**: If the engineer declines probing, skips running the snippet, or a probe fails/cannot reach the service (including mutating operations refused under the read-only rule), continue drafting without stalling and explicitly tag every unprobed external wire/runtime assumption in `design.md` Section 2 with `UNVERIFIED_LIVE_ASSUMPTION` (stating what remains unverified).
+
 ---
 
 ## Phase 2: Staged Technical Drafting & Stage Approvals
@@ -188,7 +197,7 @@ Drafting proceeds sequentially across 3 stages within `{openspec_root}/specs/<su
 ### Stage 2: Architecture, Interface Schemas & Scope Boundaries
 
 * **Content**:
-  * Section 2: High-Level Architecture, Interface Schemas (for every command or entry point: its invocation, flags, state changes, and exit or error behavior), Data Models, Wire Protocols, System Invariants, and an External Versions table (model IDs, SDK packages, and API versions, each with its source URL). When the cut changes existing code, also state which existing interfaces and callers change and how.
+  * Section 2: High-Level Architecture, Interface Schemas (for every command or entry point: its invocation, flags, state changes, and exit or error behavior), Data Models, Wire Protocols, System Invariants, and an External Versions table (model IDs, SDK packages, and API versions, each with its source URL). Pin verified external probe shapes (§1.5) and tag any unprobed external boundary assumptions as `UNVERIFIED_LIVE_ASSUMPTION`. When the cut changes existing code, also state which existing interfaces and callers change and how.
   * Section 3: Scope Boundaries, Non-Goals, and Deferred Options table.
 * **Stage 2 Approval**: Present Stage 2 sections to the engineer in chat, request explicit approval in plain chat to advance to Stage 3, and await approval before proceeding.
 
