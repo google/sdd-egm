@@ -27,7 +27,7 @@ description: Dedicated Goldfish review swarm orchestrator and architectural brie
 
 The `/sdd-egm-architect-review` skill serves as the dedicated multi-lens review swarm orchestrator and architectural brief hardening engine for the Elephant-Goldfish Spec-Driven Development (SDD-EGM) framework.
 
-It consumes the published architectural brief draft at `{openspec_root}/architecture_brief.md`, validates required fields, calculates a monotonic `InitialFindingIdSeed` so re-runs append to `{openspec_root}/goldfish_architect_report.md` instead of overwriting prior iterations, dispatches the 10-lens Goldfish review swarm via direct TargetFile dispatch contract (`TargetFile`, `TargetArtifact`, `TriageLog`, `InitialFindingIdSeed`), conducts chat-native executive triage across all 4 segregated report tables, streams each triage decision on disk via pipelined single-writer delegation to `sdd_egm_remediator_architect` as decisions are made (decision rows go to `architecture_triage_log.md`, not into the brief), validates referential integrity using `sdd_egm_concordance_lint.py`, unlinks `.architecture_brief_draft.md`, and promotes the brief to `sdd_status: HARDENED` (or runs an additive Iteration $$N \ge 2$$ re-review).
+It consumes the published architectural brief draft at `{openspec_root}/architecture_brief.md`, validates required fields, calculates a monotonic `InitialFindingIdSeed` so re-runs append to `{openspec_root}/goldfish_architect_report.md` instead of overwriting prior iterations, dispatches the 10-lens Goldfish review swarm via direct TargetFile dispatch contract (`TargetFile`, `TargetArtifact`, `TriageLog`, `InitialFindingIdSeed`), conducts chat-native executive triage across all 4 segregated report tables, streams each triage decision on disk via pipelined single-writer delegation to `sdd_egm_remediator_architect` as decisions are made (decision rows go to `architecture_triage_log.md`, not into the brief), validates referential integrity using `sdd_egm_concordance_lint.py`, unlinks `.architecture_brief_draft.md`, and promotes the brief to `sdd_status: HARDENED` (or runs an additive Iteration N >= 2 re-review).
 
 ---
 
@@ -71,12 +71,12 @@ Challenge assumptions, surface edge cases and trade-offs before agreeing, and le
 2. **Monotonic Finding ID Seed Calculation & Dispatch Payload Construction**:
    * Inspect existing `TargetArtifact` (`{openspec_root}/goldfish_architect_report.md`) on disk if present.
    * On Iteration 1 when `TargetArtifact` does not exist or contains zero findings, `InitialFindingIdSeed` evaluates to `1`.
-   * On Iteration $$N \ge 2$$, scan all existing findings across prior iterations in `TargetArtifact` and calculate `InitialFindingIdSeed` as `max(RSK-XXX) + 1`.
+   * On Iteration N >= 2, scan all existing findings across prior iterations in `TargetArtifact` and calculate `InitialFindingIdSeed` as `max(RSK-XXX) + 1`.
    * Construct the review dispatch payload for `sdd_egm_synthesizer_architect`:
      - `TargetFile`: `{openspec_root}/architecture_brief.md`
      - `TargetArtifact`: `{openspec_root}/goldfish_architect_report.md`
      - `TriageLog`: `{openspec_root}/architecture_triage_log.md`
-     - `InitialFindingIdSeed`: Calculated monotonic integer seed (`1` on Iteration 1, `max(RSK-XXX) + 1` on Iteration $$N \ge 2$$).
+     - `InitialFindingIdSeed`: Calculated monotonic integer seed (`1` on Iteration 1, `max(RSK-XXX) + 1` on Iteration N >= 2).
 
 ---
 
@@ -92,7 +92,7 @@ Challenge assumptions, surface edge cases and trade-offs before agreeing, and le
      2. `Candidate Cut Deferrals`
      3. `Relitigations`
      4. `Minor Formatting`
-   * **Append-Only Guarantee (Never Overwrite Prior Iterations)**: On Iteration $$N \ge 2$$, `goldfish_architect_report.md` MUST NOT be overwritten or truncated. The synthesizer updates only the top-level YAML frontmatter (`sdd_iteration`, `sdd_review_verdict`, `sdd_timestamp`, `responsive_agents`, `dropped_agents`), preserves all prior iteration tables, breakdowns, and recorded human dispositions byte-for-byte, and appends `## Iteration N Review Findings` seeded at `InitialFindingIdSeed`.
+   * **Append-Only Guarantee (Never Overwrite Prior Iterations)**: On Iteration N >= 2, `goldfish_architect_report.md` MUST NOT be overwritten or truncated. The synthesizer updates only the top-level YAML frontmatter (`sdd_iteration`, `sdd_review_verdict`, `sdd_timestamp`, `responsive_agents`, `dropped_agents`), preserves all prior iteration tables, breakdowns, and recorded human dispositions byte-for-byte, and appends `## Iteration N Review Findings` seeded at `InitialFindingIdSeed`.
    * It transmits the completed report artifact to the orchestrator via `send_message`.
 
 ---
@@ -147,14 +147,14 @@ Challenge assumptions, surface edge cases and trade-offs before agreeing, and le
      - `action`: `"MUTATE"` (for 1-by-1 streaming turns or batch confirmation) or `"FINALIZE"` (terminal audit and summary drain)
      - `triage_decisions`: Ordered list of decision records with `finding_id`, `severity`, `summary_hazard`, `reporting_lens`, `table_name`, `disposition`, `resolution`, `target_section`, `invariant`, `target_cut` (empty list `[]` for `action: "FINALIZE"`).
 2. **Single-Writer Serialization & Pipelined Execution**:
-   * All mutations across `goldfish_architect_report.md`, `architecture_triage_log.md`, and `architecture_brief.md` are strictly serialized through a single `sdd_egm_remediator_architect` subagent ($$0 \le C_{\text{active}} \le 1$$).
+   * All mutations across `goldfish_architect_report.md`, `architecture_triage_log.md`, and `architecture_brief.md` are strictly serialized through a single `sdd_egm_remediator_architect` subagent (`0 <= C_active <= 1`).
    * On every `MUTATE` turn, `sdd_egm_remediator_architect` executes fresh disk re-reads of `goldfish_architect_report.md`, `architecture_triage_log.md`, and `architecture_brief.md`, updates `Disposition` and `Resolution / Invariant` across the active iteration's 4 report tables in `goldfish_architect_report.md` (preserving prior iterations untouched), appends a row to `architecture_triage_log.md` for every triage decision except `Minor Formatting` decisions and `REJECTED` relitigations (mapping `reporting_lens` directly into Column 4), updates Section 5 and the Section 3 Mermaid DAG of `architecture_brief.md`, renders deferred findings as `[DEFERRED_TO_CUT: <target_cut>]` in the report and the triage log, and emits `TurnAcknowledgment`.
-   * **Single In-Flight Remediation ($N_{\text{in\_flight}} \le 1$)**:
-     - The orchestrator dispatches remediation for Finding $k$ in the background (`action: "MUTATE"`) and presents Finding $k+1$ to the engineer in the same turn without blocking.
-     - When the engineer responds with a decision for Finding $k+1$, the orchestrator checks the incoming inbox for Finding $k$'s `TurnAcknowledgment`:
-       - **Happy Path (`status: "ACK"`)**: Proceed immediately. Dispatch Finding $k+1$ to `sdd_egm_remediator_architect` via `send_message` and render Finding $k+2$.
-       - **Contradiction / Conflict Halt (`status: "SECONDARY_DECISION_REQUIRED"` or `"EXECUTION_FAILURE"`)**: Halt immediately. Place Finding $k+1$'s decision into a pending staging buffer without mutating disk. Surface Finding $k$'s escalated conflict or failure details to the engineer in chat and resolve it before proceeding.
-       - **Single-Writer Serialization Guard ($C_{\text{active}} \le 1$)**: If the engineer responds faster than `sdd_egm_remediator_architect` finishes mutating disk for Finding $k$, the orchestrator must await completion of Finding $k$'s turn before dispatching Finding $k+1$. Never dispatch concurrent mutating tasks to `sdd_egm_remediator_architect`.
+   * **Single In-Flight Remediation (`N_in_flight <= 1`)**:
+     - The orchestrator dispatches remediation for Finding k in the background (`action: "MUTATE"`) and presents Finding k+1 to the engineer in the same turn without blocking.
+     - When the engineer responds with a decision for Finding k+1, the orchestrator checks the incoming inbox for Finding k's `TurnAcknowledgment`:
+       - **Happy Path (`status: "ACK"`)**: Proceed immediately. Dispatch Finding k+1 to `sdd_egm_remediator_architect` via `send_message` and render Finding k+2.
+       - **Contradiction / Conflict Halt (`status: "SECONDARY_DECISION_REQUIRED"` or `"EXECUTION_FAILURE"`)**: Halt immediately. Place Finding k+1's decision into a pending staging buffer without mutating disk. Surface Finding k's escalated conflict or failure details to the engineer in chat and resolve it before proceeding.
+       - **Single-Writer Serialization Guard (`C_active <= 1`)**: If the engineer responds faster than `sdd_egm_remediator_architect` finishes mutating disk for Finding k, the orchestrator must await completion of Finding k's turn before dispatching Finding k+1. Never dispatch concurrent mutating tasks to `sdd_egm_remediator_architect`.
        - **Self-Contained Active-Finding Presentation (No Bare ACK Replies)**: If a `TurnAcknowledgment` (`status: "ACK"`) arrives from `sdd_egm_remediator_architect` while an open finding is still awaiting the engineer's decision, never emit a bare status reply like *"RSK-005 is saved; ready for your call on RSK-006 above"* that forces the engineer to scroll up. Either wait silently if the active finding was already displayed cleanly in the immediately preceding turn, or re-present the active finding in self-contained plain English (what is wrong, proposal, and recommendation).
 3. **Contradiction Stop-and-Ask Safety Bound & Override**:
    * If `sdd_egm_remediator_architect` returns `status: "SECONDARY_DECISION_REQUIRED"` (e.g. dependency cycle, unknown cut slug, completed cut immutability conflict, build-order inversion, or contradictory interface contracts), halt immediately, present the escalated conflict details in chat, and solicit secondary developer instructions.
@@ -182,7 +182,7 @@ Challenge assumptions, surface edge cases and trade-offs before agreeing, and le
    * **Session Preservation of Partial Work**: If an engineer pauses, halts, or ends a triage session while blockers or other findings remain open, all partial mutations already dispatched and applied to `architecture_brief.md`, `architecture_triage_log.md`, and `goldfish_architect_report.md` remain permanently committed on disk. Summarize the remaining unresolved findings (highlighting open 🔴 Blockers) and prompt for their resolution without rolling back applied work.
 3. **Iterative Swarm Re-Run or Hardening & Downstream Handoff**:
    * Present options to the engineer once concordance passes:
-     - **Iterative Swarm Re-Run (Iteration $$N \ge 2$$)**: Re-run the 10-lens architecture review swarm against the updated `architecture_brief.md`. Existing iterations, finding IDs, and recorded dispositions in `goldfish_architect_report.md` are preserved byte-for-byte on disk; `InitialFindingIdSeed` is calculated as `max(RSK-XXX) + 1`, and `## Iteration N Review Findings` is appended.
+     - **Iterative Swarm Re-Run (Iteration N >= 2)**: Re-run the 10-lens architecture review swarm against the updated `architecture_brief.md`. Existing iterations, finding IDs, and recorded dispositions in `goldfish_architect_report.md` are preserved byte-for-byte on disk; `InitialFindingIdSeed` is calculated as `max(RSK-XXX) + 1`, and `## Iteration N Review Findings` is appended.
      - **Hardening & Downstream Handoff (Conditioned on Zero Unresolved Blockers)**:
        * Idempotently unlink `{openspec_root}/.architecture_brief_draft.md` if present on disk.
        * Update `{openspec_root}/architecture_brief.md` frontmatter to `sdd_status: HARDENED` with a targeted edit.

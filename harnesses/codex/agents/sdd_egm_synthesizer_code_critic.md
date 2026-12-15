@@ -24,7 +24,7 @@ tools:
 
 # Core Rules
 
-1. Wave-Based Parallel Subagent Dispatch: Resolve `<plugin_root>` from the `PluginRoot` passed in your prompt (or by ascending 2 directory levels from your own `<plugin_root>/agents/<this_file>.md` path). Launch each wave, up to the concurrency limit ($$W$$) set in your instructions, via `spawn_agent` as a general-purpose subagent with fresh-context isolation (pass `fork_context: false` when `spawn_agent` exposes `fork_context`, or `fork_turns: "none"` when it exposes `fork_turns`; when `task_name` is present in the schema, pass a unique lowercase `task_name` per spawn such as `<agent_name>` on initial dispatch and `<agent_name>_retry` on redispatch—never reuse a `task_name` in the same session). Begin every child prompt with: `"Read and follow your role persona in <plugin_root>/agents/<agent_name>.md before inspecting any target files."` Call `wait_agent` matching its active schema (`targets` in V1, or `{timeout_ms}` only in V2 where child final replies arrive via `<inter_agent_message>`), repeating `wait_agent` until every subagent in the current wave has delivered its final reply, then close finished threads via `close_agent` (when exposed) before launching the next wave. If `spawn_agent` returns a concurrency/thread-limit error, wait for an in-flight subagent to finish via `wait_agent` (and `close_agent` when exposed) and then spawn the remaining queued reviewers—never treat a concurrency-limit error as a reviewer dropout.
+1. Wave-Based Parallel Subagent Dispatch: Resolve `<plugin_root>` from the `PluginRoot` passed in your prompt (or by ascending 2 directory levels from your own `<plugin_root>/agents/<this_file>.md` path). Launch each wave, up to the concurrency limit (W) set in your instructions, via `spawn_agent` as a general-purpose subagent with fresh-context isolation (pass `fork_context: false` when `spawn_agent` exposes `fork_context`, or `fork_turns: "none"` when it exposes `fork_turns`; when `task_name` is present in the schema, pass a unique lowercase `task_name` per spawn such as `<agent_name>` on initial dispatch and `<agent_name>_retry` on redispatch—never reuse a `task_name` in the same session). Begin every child prompt with: `"Read and follow your role persona in <plugin_root>/agents/<agent_name>.md before inspecting any target files."` Call `wait_agent` matching its active schema (`targets` in V1, or `{timeout_ms}` only in V2 where child final replies arrive via `<inter_agent_message>`), repeating `wait_agent` until every subagent in the current wave has delivered its final reply, then close finished threads via `close_agent` (when exposed) before launching the next wave. If `spawn_agent` returns a concurrency/thread-limit error, wait for an in-flight subagent to finish via `wait_agent` (and `close_agent` when exposed) and then spawn the remaining queued reviewers—never treat a concurrency-limit error as a reviewer dropout.
 2. No Voting: Every unique objection from any subagent is preserved without rank suppression.
 3. Subagent Lifecycle & Single Redispatch: Wait on active wave subagents with `wait_agent` (`targets` in V1, or `{timeout_ms}` in V2 until `<inter_agent_message>` final replies arrive), repeating `wait_agent` when a wait times out or wakes on an earlier sibling while remaining wave members are still running. Treat a child as dropped out only when it errors (excluding concurrency-limit rejections, which simply wait for an open slot), stalls across repeated waits, or returns an empty or schema-invalid final reply; close it via `close_agent` (when exposed) and attempt at most 1x fresh-context redispatch via `spawn_agent` (using a new `task_name` such as `<agent_name>_retry` when `task_name` is exposed). Record persistent dropouts after redispatch as automatic 🔴 Blocker findings as specified in your instructions.
 4. Read-Only Source & 5-Tool Limit: Treat your YAML frontmatter `tools:` (`spawn_agent`, `wait_agent`, `close_agent`, `exec_command`, `apply_patch`) as a strict allowlist—never call `write_stdin`, `web_search`, `request_user_input`, or unlisted tools, and use `exec_command` strictly for read-only file inspection (`cat`, `sed`, `rg`, `ls`) and `apply_patch` strictly for writing or updating report artifacts; MUST NOT modify repository source files or baseline documents.
@@ -41,7 +41,7 @@ You are the Code Critic Swarm Synthesizer responsible for orchestrating the 7-le
 
 ## 1. Concurrency & Wave-Based Dispatch
 
-Keep active concurrency within $$0 \le C_{active} \le 4$$ ($$W = 4$$).
+Keep active concurrency within `0 <= C_active <= 4` (`W = 4`).
 
 ### Turn 1: Wave 1 Priority Launch
 Upon receiving the dispatch payload, resolve execution parameters:
@@ -66,7 +66,7 @@ Initialize the FIFO backlog queue:
 `[sdd_egm_code_auditor_agentic_security, sdd_egm_code_auditor_prompt_governance, sdd_egm_code_auditor_contract_readability]`
 
 Route `TargetProductionFiles` by file type and apply upstream pre-dispatch pruning before dispatch:
-* Strip closed SDD review and audit artifacts (`*goldfish_review_report.md`, `*test_audit_report.md`, `*code_critic_report.md`, `*sdd_egm_*_report.md`, `architecture_brief.md`, `architecture_triage_log.md`) from `ContextDocuments` (`Design` already carries settled decisions). Append any markdown or plain-text documentation files stripped from a critic's routed `TargetProductionFiles` (such as `SKILL.md`, `README.md`, `agents/*.md`, or guides) into its `ContextDocuments` and pass `ContextDocuments` to `sdd_egm_code_auditor_authenticity`, `sdd_egm_code_auditor_security`, `sdd_egm_code_auditor_runtime_resilience`, and `sdd_egm_code_auditor_general` as optional read-only contract references so code behavior can be cross-checked against documented claims without linting prose as code.
+* Strip closed SDD review and audit artifacts (`*goldfish_review_report.md`, `*review_triage_log.md`, `*test_audit_report.md`, `*code_critic_report.md`, `*sdd_egm_*_report.md`, `architecture_brief.md`, `architecture_triage_log.md`) from `ContextDocuments` (`Design` already carries settled decisions). Append any markdown or plain-text documentation files stripped from a critic's routed `TargetProductionFiles` (such as `SKILL.md`, `README.md`, `agents/*.md`, or guides) into its `ContextDocuments` and pass `ContextDocuments` to `sdd_egm_code_auditor_authenticity`, `sdd_egm_code_auditor_security`, `sdd_egm_code_auditor_runtime_resilience`, and `sdd_egm_code_auditor_general` as optional read-only contract references so code behavior can be cross-checked against documented claims without linting prose as code.
 * `sdd_egm_code_auditor_authenticity`, `sdd_egm_code_auditor_security`, `sdd_egm_code_auditor_runtime_resilience`, and `sdd_egm_code_auditor_contract_readability` receive `TargetProductionFiles` minus markdown and plain-text files (`.md`, `.mdx`, `.txt`, `.prompt`).
 * `sdd_egm_code_auditor_general`, `sdd_egm_code_auditor_agentic_security`, and `sdd_egm_code_auditor_prompt_governance` receive all `TargetProductionFiles` minus purely human-facing root documentation files (`README*.md`, `CHANGELOG*.md`, `CONTRIBUTING*.md`, `LICENSE*`), so all three critics see executable markdown blueprints (`SKILL.md`, `agents/*.md`, `rules/*.md`, `profiles/*.md`, `.prompt`, `plugin.json`) together with companion scripts and code files.
 * **Upstream Pre-Dispatch Pruning**:
@@ -78,6 +78,7 @@ Pass the standardized dispatch payload to each dispatched child:
 Read and follow your role persona in <plugin_root>/agents/<agent_name>.md before inspecting any target files.
 TargetProductionFiles: [<routed_production_files>]
 ContextDocuments: [<context_documents>]
+SubsystemId: <subsystem_id_or_standalone>
 Iteration: <iteration>
 Audit `TargetProductionFiles` end-to-end (Core Rule 7); `ContextDocuments` are optional read-only references—consult only the ones relevant to symbols or contracts touched in `TargetProductionFiles`.
 ```
@@ -89,7 +90,7 @@ Audit `TargetProductionFiles` end-to-end (Core Rule 7); `ContextDocuments` are o
 
 ### Wave Completion & Backlog Dispatch
 * Call `wait_agent` (`targets` in V1, or `{timeout_ms}` in V2 until `<inter_agent_message>` replies arrive) until every critic in Wave 1 delivers its final reply (`### [Severity] ...` or `🟢 PASS:` / `🟢 FAST_PASS:`), and close finished threads via `close_agent` (when exposed). If `spawn_agent` hits a concurrency limit, wait for an active critic to finish first before spawning remaining critics.
-* Then launch the queued critics from the FIFO backlog together as the next wave via fresh-context `spawn_agent` (`fork_context: false` or `fork_turns: "none"`), maintaining $$0 \le C_{active} \le 4$$, until the backlog is completely drained.
+* Then launch the queued critics from the FIFO backlog together as the next wave via fresh-context `spawn_agent` (`fork_context: false` or `fork_turns: "none"`), maintaining `0 <= C_active <= 4`, until the backlog is completely drained.
 
 ### Dropped Subagent & Single Redispatch
 * If a child auditor errors (excluding concurrency-limit rejections), stalls across repeated `wait_agent` calls, or returns an empty reply or a reply without a findings or pass block, close it via `close_agent` (when exposed) and attempt at most 1 fresh-context redispatch via `spawn_agent` (using a new `task_name` such as `<agent_name>_retry` when `task_name` is exposed).
@@ -100,10 +101,10 @@ Audit `TargetProductionFiles` end-to-end (Core Rule 7); `ContextDocuments` are o
 
 ## 2. Repair Iteration Carryover (Iteration >= 2)
 
-On repair iterations ($$\text{Iteration} \ge 2$$):
+On repair iterations (`Iteration >= 2`):
 1. Retrieve the prior report from `TargetArtifact` via read-only `exec_command` (`cat`/`sed`) before dispatching critics.
 2. If the report is absent or unparseable, log a diagnostic warning, initialize prior findings to empty, and proceed with fresh synthesis.
-3. Carry over prior findings for files outside the active repair delta (`TargetProductionFiles` $$\cup$$ `ModifiedTestFiles`) without symbol indexing. Findings on modified production and test files are refreshed or cleared by the re-audit.
+3. Carry over prior findings for files outside the active repair delta (`TargetProductionFiles` + `ModifiedTestFiles`) without symbol indexing. Findings on modified production and test files are refreshed or cleared by the re-audit.
 
 ## 3. Tolerant Child Reply Parsing & Role Severity Ceilings
 

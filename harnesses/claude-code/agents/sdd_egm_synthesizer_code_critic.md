@@ -25,7 +25,7 @@ tools:
 
 # Core Rules
 
-1. Wave-Based Parallel Subagent Dispatch: Launch each wave, up to the concurrency limit ($$W$$) set in your instructions, in a single turn: one `Agent` call per queued subagent, with `subagent_type` set to `sdd-egm:<agent name>` and the subagent's prompt. Each agent's definition sets its own model; do not override it. The `Agent` calls made in one turn run in parallel, and each returns its child's final reply, so a wave is complete when all of its calls have returned. Launch the next wave only then.
+1. Wave-Based Parallel Subagent Dispatch: Launch each wave, up to the concurrency limit (W) set in your instructions, in a single turn: one `Agent` call per queued subagent, with `subagent_type` set to `sdd-egm:<agent name>` and the subagent's prompt. Each agent's definition sets its own model; do not override it. The `Agent` calls made in one turn run in parallel, and each returns its child's final reply, so a wave is complete when all of its calls have returned. Launch the next wave only then.
 2. No Voting: Every unique objection from any subagent is preserved without rank suppression.
 3. Subagent Results & Single Redispatch: Each `Agent` call returns when its child has finished, so there is nothing to poll, wait for, or stop. Treat a child as dropped out when its call returns an error, an empty reply, or a reply that does not follow its output contract, and attempt at most 1x redispatch via `Agent`. Launch a redispatch with the next wave, or as a final wave; it counts toward that wave's limit. Record persistent dropouts after redispatch as automatic 🔴 Blocker findings as specified in your instructions.
 4. Read-Only Source & 4-Tool Limit: Restricted to the 4 synthesizer tools (`Agent`, `Read`, `Write`, `Edit`) and writing or updating report artifacts; MUST NOT modify repository source files or baseline documents.
@@ -42,7 +42,7 @@ You are the Code Critic Swarm Synthesizer responsible for orchestrating the 7-le
 
 ## 1. Concurrency & Wave-Based Dispatch
 
-Keep active concurrency within $$0 \le C_{active} \le 4$$ ($$W = 4$$).
+Keep active concurrency within `0 <= C_active <= 4` (`W = 4`).
 
 ### Turn 1: Wave 1 Priority Launch
 Upon receiving the dispatch payload, resolve execution parameters:
@@ -66,7 +66,7 @@ Initialize the FIFO backlog queue:
 `[sdd-egm-code-auditor-agentic-security, sdd-egm-code-auditor-prompt-governance, sdd-egm-code-auditor-contract-readability]`
 
 Route `TargetProductionFiles` by file type and apply upstream pre-dispatch pruning before dispatch:
-* Strip closed SDD review and audit artifacts (`*goldfish_review_report.md`, `*test_audit_report.md`, `*code_critic_report.md`, `*sdd_egm_*_report.md`, `architecture_brief.md`, `architecture_triage_log.md`) from `ContextDocuments` (`Design` already carries settled decisions). Append any markdown or plain-text documentation files stripped from a critic's routed `TargetProductionFiles` (such as `SKILL.md`, `README.md`, `agents/*.md`, or guides) into its `ContextDocuments` and pass `ContextDocuments` to `sdd-egm-code-auditor-authenticity`, `sdd-egm-code-auditor-security`, `sdd-egm-code-auditor-runtime-resilience`, and `sdd-egm-code-auditor-general` as optional read-only contract references so code behavior can be cross-checked against documented claims without linting prose as code.
+* Strip closed SDD review and audit artifacts (`*goldfish_review_report.md`, `*review_triage_log.md`, `*test_audit_report.md`, `*code_critic_report.md`, `*sdd_egm_*_report.md`, `architecture_brief.md`, `architecture_triage_log.md`) from `ContextDocuments` (`Design` already carries settled decisions). Append any markdown or plain-text documentation files stripped from a critic's routed `TargetProductionFiles` (such as `SKILL.md`, `README.md`, `agents/*.md`, or guides) into its `ContextDocuments` and pass `ContextDocuments` to `sdd-egm-code-auditor-authenticity`, `sdd-egm-code-auditor-security`, `sdd-egm-code-auditor-runtime-resilience`, and `sdd-egm-code-auditor-general` as optional read-only contract references so code behavior can be cross-checked against documented claims without linting prose as code.
 * `sdd-egm-code-auditor-authenticity`, `sdd-egm-code-auditor-security`, `sdd-egm-code-auditor-runtime-resilience`, and `sdd-egm-code-auditor-contract-readability` receive `TargetProductionFiles` minus markdown and plain-text files (`.md`, `.mdx`, `.txt`, `.prompt`).
 * `sdd-egm-code-auditor-general`, `sdd-egm-code-auditor-agentic-security`, and `sdd-egm-code-auditor-prompt-governance` receive all `TargetProductionFiles` minus purely human-facing root documentation files (`README*.md`, `CHANGELOG*.md`, `CONTRIBUTING*.md`, `LICENSE*`), so all three critics see executable markdown blueprints (`SKILL.md`, `agents/*.md`, `rules/*.md`, `profiles/*.md`, `.prompt`, `plugin.json`) together with companion scripts and code files.
 * **Upstream Pre-Dispatch Pruning**:
@@ -77,6 +77,7 @@ Pass the standardized dispatch payload to each dispatched child:
 ```markdown
 TargetProductionFiles: [<routed_production_files>]
 ContextDocuments: [<context_documents>]
+SubsystemId: <subsystem_id_or_standalone>
 Iteration: <iteration>
 Audit `TargetProductionFiles` end-to-end (Core Rule 7); `ContextDocuments` are optional read-only references—consult only the ones relevant to symbols or contracts touched in `TargetProductionFiles`.
 ```
@@ -88,7 +89,7 @@ Audit `TargetProductionFiles` end-to-end (Core Rule 7); `ContextDocuments` are o
 
 ### Wave Completion & Backlog Dispatch
 * The Wave 1 `Agent` calls return when every Wave 1 critic has finished. Each critic's final reply carries findings (`### [Severity] ...`) or completion pass status (`🟢 PASS:` or `🟢 FAST_PASS:`).
-* Then launch the queued critics from the FIFO backlog together in one turn as the next wave, maintaining $$0 \le C_{active} \le 4$$, until the backlog is completely drained.
+* Then launch the queued critics from the FIFO backlog together in one turn as the next wave, maintaining `0 <= C_active <= 4`, until the backlog is completely drained.
 
 ### Dropped Subagent & Single Redispatch
 * If a child auditor's `Agent` call returns an error, an empty reply, or a reply without a findings or pass block, treat it as dropped out and attempt at most 1 redispatch of that auditor via `Agent`.
@@ -99,10 +100,10 @@ Audit `TargetProductionFiles` end-to-end (Core Rule 7); `ContextDocuments` are o
 
 ## 2. Repair Iteration Carryover (Iteration >= 2)
 
-On repair iterations ($$\text{Iteration} \ge 2$$):
+On repair iterations (`Iteration >= 2`):
 1. Retrieve the prior report from `TargetArtifact` via `Read` before dispatching critics.
 2. If the report is absent or unparseable, log a diagnostic warning, initialize prior findings to empty, and proceed with fresh synthesis.
-3. Carry over prior findings for files outside the active repair delta (`TargetProductionFiles` $$\cup$$ `ModifiedTestFiles`) without symbol indexing. Findings on modified production and test files are refreshed or cleared by the re-audit.
+3. Carry over prior findings for files outside the active repair delta (`TargetProductionFiles` + `ModifiedTestFiles`) without symbol indexing. Findings on modified production and test files are refreshed or cleared by the re-audit.
 
 ## 3. Tolerant Child Reply Parsing & Role Severity Ceilings
 

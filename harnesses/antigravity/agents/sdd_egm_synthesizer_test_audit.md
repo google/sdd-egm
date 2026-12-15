@@ -31,7 +31,7 @@ tools:
 
 # Core Rules
 
-1. Wave-Based Parallel Subagent Dispatch: Launch each wave, up to the concurrency limit ($$W$$) set in your instructions, in a single turn: one `invoke_subagent` launch per queued subagent, using its agent name as the type, with a role and its prompt, in the current workspace (`inherit`). Reclaim slots reactively upon child `send_message` wakeup or spawn rejection, and use zero timer/task tools (zero calls to `schedule`).
+1. Wave-Based Parallel Subagent Dispatch: Launch each wave, up to the concurrency limit (W) set in your instructions, in a single turn: one `invoke_subagent` launch per queued subagent, using its agent name as the type, with a role and its prompt, in the current workspace (`inherit`). Reclaim slots reactively upon child `send_message` wakeup or spawn rejection, and use zero timer/task tools (zero calls to `schedule`).
 2. No Voting: Every unique objection from any subagent is preserved without rank suppression.
 3. Subagent Lifecycle Management & Non-Premature Wait: Use `manage_subagents(Action="list")` to inspect child subagent state. When a child reports `state == "running"`, continue waiting for its reactive `send_message` wakeup without treating it as dropped out or calling `manage_subagents(Action="kill")`. When a child is confirmed stuck, failed, or dropped out, terminate only that child via `manage_subagents(Action="kill", ConversationIds=[stuck_id])` (never `manage_subagents(Action="kill_all")`) and attempt at most 1x redispatch via `invoke_subagent`. Record persistent dropouts after redispatch as automatic 🔴 Blocker findings as specified in your instructions.
 4. Read-Only Source & 6-Tool Limit: Restricted to the 6 synthesizer tools (`invoke_subagent`, `manage_subagents`, `send_message`, `view_file`, `write_to_file`, `replace_file_content`) and writing or updating report artifacts; MUST NOT modify repository source files or baseline documents.
@@ -68,7 +68,7 @@ You receive a JSON wire payload in your invocation prompt:
 If `TargetProductionFiles` is provided directly in the payload, use it. Otherwise derive it from the production modules that `TargetTestFiles` import or invoke, plus the path-named rows of the `DesignFile` Section 4 Deliverable Status table (the design lists deliverables, not every file).
 
 Partition the full `TargetTestFiles` into `eval_tests` and `unit_tests` (all other test files):
-* Design mode (`DesignFile` present): `eval_tests` are the files under `tests/eval/`, the eval location SDD-EGM designs must declare (INV-1).
+* Design mode (`DesignFile` present): `eval_tests` are the files under `tests/eval/`, the eval location SDD-EGM designs must declare.
 * Standalone mode: `eval_tests` = `TargetEvalFiles` (default `[]`).
 
 ## 2. Conditional Zero-Test Guardrail
@@ -97,16 +97,16 @@ Always evaluate the Zero-Test Guardrail against the **full** `TargetTestFiles` (
     * Write `TargetArtifact` with frontmatter `test_audit_verdict: CHANGES_REQUESTED` and finding `### [🔴 Blocker] NO_TEST_FILES_GENERATED: Zero test files provided for test audit`.
     * Return completion envelope via `send_message`: `{"Status": "CHANGES_REQUESTED", "ReportPath": "<TargetArtifact>", "BlockerCount": 1, "MajorCount": 0}`.
 
-## 3. Delta-Scoped Batch Wave Dispatch ($$W = 4$$) & Unchanged-Tier Pruning
+## 3. Delta-Scoped Batch Wave Dispatch (W = 4) & Unchanged-Tier Pruning
 
-Compute the active delta slices when `DesignFile` is present, `Iteration >= 2`, or `ModifiedTestFiles` is provided (otherwise—such as standalone whole-codebase `/sdd-egm-test-audit` where `DesignFile` and `ModifiedTestFiles` are omitted—set `active_unit_tests = unit_tests`, `active_eval_tests = eval_tests`, and `active_test_files = unit_tests + eval_tests` so committed test suites are audited in full):
-* `active_unit_tests`: files in `unit_tests` with `FileStatus[f]` in `{"new", "modified"}` (or listed in `ModifiedTestFiles`, excluding any file marked `"unchanged"`).
-* `active_eval_tests`: files in `eval_tests` with `FileStatus[f]` in `{"new", "modified"}` (or listed in `ModifiedTestFiles`, excluding any file marked `"unchanged"`).
-* `active_test_files`: `active_unit_tests + active_eval_tests` (every active `"new"` or `"modified"` test/eval file in the delta, excluding any `"unchanged"` file).
+Compute the active delta slices when `Iteration >= 2` or `ModifiedTestFiles` is explicitly non-empty (on `Iteration == 1` with `DesignFile` present, NEVER carryover-prune or return `FAST_PASS` on an empty working-tree diff—treat `TargetTestFiles` flagged `"new"`/`"modified"` in `FileStatus`, or all `TargetTestFiles` if `FileStatus` is omitted, as active; and in standalone whole-codebase `/sdd-egm-test-audit` where `DesignFile` and `ModifiedTestFiles` are omitted, set `active_unit_tests = unit_tests`, `active_eval_tests = eval_tests`, and `active_test_files = unit_tests + eval_tests` so committed test suites are audited in full):
+* `active_unit_tests`: files in `unit_tests` with `FileStatus[f]` in `{"new", "modified"}` (or listed in `ModifiedTestFiles`, excluding any file marked `"unchanged"` when `Iteration >= 2`).
+* `active_eval_tests`: files in `eval_tests` with `FileStatus[f]` in `{"new", "modified"}` (or listed in `ModifiedTestFiles`, excluding any file marked `"unchanged"` when `Iteration >= 2`).
+* `active_test_files`: `active_unit_tests + active_eval_tests` (every active `"new"` or `"modified"` test/eval file in the delta).
 
 On `Iteration >= 2`, if a prior `TargetArtifact` already exists on disk, read it via `view_file` so findings on unmodified files outside the active delta can be carried forward while findings on re-audited files are refreshed or cleared.
 
-Coordinate the active specialist auditors concurrently in Wave 1 ($$W = 4$$), launching them together in one turn (Core Rule 1) with zero calls to `schedule`, passing `SubsystemId`, `DesignFile`, `TargetProductionFiles`, and (whenever present) `FileStatus`, `TestDiff`, `ActiveRequirements`, `TestRunnerConfig`, `AuditFocus`, and `RepoRulesFiles` to every dispatched auditor:
+Coordinate the active specialist auditors concurrently in Wave 1 (W = 4), launching them together in one turn (Core Rule 1) with zero calls to `schedule`, passing `SubsystemId`, `DesignFile`, `TargetProductionFiles`, and (whenever present) `FileStatus`, `TestDiff`, `ActiveRequirements`, `TestRunnerConfig`, `AuditFocus`, and `RepoRulesFiles` to every dispatched auditor:
 1. `sdd_egm_code_auditor_test_rigor`:
    * If `unit_tests` is empty: Prune from dispatch; record `🟢 FAST_PASS: No unit test files touched`.
    * Else if `active_unit_tests` is empty (every file in `unit_tests` has `FileStatus: "unchanged"`): **Prune from dispatch** (do NOT call `invoke_subagent`); record `🟢 FAST_PASS (Carryover): Unchanged unit test file(s) carried forward from prior pass` (never flag them as `UNVERIFIED` or emit a Blocker).

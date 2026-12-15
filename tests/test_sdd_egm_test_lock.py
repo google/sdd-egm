@@ -32,6 +32,7 @@ import subprocess
 import tempfile
 from typing import Callable, Tuple
 import unittest
+from unittest import mock
 
 from tests import harness_plugins
 
@@ -534,6 +535,103 @@ class _TestLockTests:
 
       brief.write_text(text.replace("Proposed", "Completed"), encoding="utf-8")
       self.assertEqual(concordance_lint.lint_document(brief, cut_slug="url_encoder"), 1)
+
+  def test_verify_expected_digest_passes_and_fails_closed_on_mismatch(self):
+    code, snap_out = self._snapshot()
+    self.assertEqual(code, 0, snap_out)
+    digest_line = next(
+        line
+        for line in snap_out.splitlines()
+        if line.startswith("LOCK_DIGEST: ")
+    )
+    expected_digest = digest_line.split("LOCK_DIGEST: ", 1)[1].strip()
+
+    code, out = self._verify(expected_digest=expected_digest)
+    self.assertEqual(code, 0, out)
+
+    code, out = self._verify(expected_digest="0" * 64)
+    self.assertEqual(code, 1, out)
+    self.assertIn("LOCK_DIGEST_MISMATCH", out)
+
+    cli_args = [
+        "verify",
+        "--test-dir",
+        str(self.tests_dir),
+        "--lock-file",
+        str(self.lock_file),
+        "--repo-root",
+        str(self.root),
+        "--expected-digest",
+        expected_digest,
+    ]
+    self.assertEqual(_run(self.test_lock.main, cli_args)[0], 0)
+
+  def test_verify_accepts_reordered_test_globs(self):
+    package = self.root / "pkg"
+    package.mkdir()
+    (package / "lib_test.py").write_bytes(b"def test_ok():\n  pass\n")
+    (package / "BUILD").write_bytes(b"py_test(name='lib_test')\n")
+    code, out = self._snapshot(
+        test_dir=package, test_globs=["*_test.py", "BUILD"]
+    )
+    self.assertEqual(code, 0, out)
+
+    code, out = self._verify(
+        test_dir=package, test_globs=["BUILD", "*_test.py"]
+    )
+    self.assertEqual(code, 0, out)
+
+  def test_verify_restores_locked_file_replaced_by_directory(self):
+    self._snapshot()
+    target = self.tests_dir / "test_alpha.py"
+    original = target.read_bytes()
+    target.unlink()
+    target.mkdir()
+    (target / "rogue.txt").write_bytes(b"sneaky\n")
+
+    code, out = self._verify()
+
+    self.assertEqual(code, 1, out)
+    self.assertIn("TAMPERING_DETECTED", out)
+    self.assertIn("TEST_LOCK_RESTORED: 1 restored and 0 removed", out)
+    self.assertTrue(target.is_file())
+    self.assertEqual(target.read_bytes(), original)
+    quarantined = list(
+        (self.scratch / self.test_lock.QUARANTINE_DIR_NAME).glob(
+            "*/tests/test_alpha.py/rogue.txt"
+        )
+    )
+    self.assertEqual(len(quarantined), 1)
+
+  def test_scan_prunes_ignored_dirs_even_on_direct_call(self):
+    node_dir = self.tests_dir / "node_modules"
+    node_dir.mkdir()
+    (node_dir / "test_ignored.py").write_bytes(b"x = 1\n")
+
+    files_map = self.test_lock._scan_and_hash_files(
+        self.tests_dir, self.root, self.lock_file
+    )
+    self.assertNotIn("tests/node_modules/test_ignored.py", files_map)
+
+  def test_find_repo_root_under_parent_named_tests(self):
+    with tempfile.TemporaryDirectory() as raw:
+      base = Path(raw).resolve()
+      parent_tests = base / "tests"
+      repo = parent_tests / "my_repo"
+      tests_sub = repo / "tests"
+      tests_sub.mkdir(parents=True)
+      (repo / ".git").mkdir()
+
+      self.assertEqual(self.test_lock._find_repo_root(start_dir=tests_sub), repo)
+
+  def test_scan_fails_closed_on_unreadable_file(self):
+    with mock.patch.object(
+        self.test_lock, "_sha256_file", side_effect=OSError("unreadable")
+    ):
+      code, out = self._snapshot()
+    self.assertEqual(code, 1, out)
+    self.assertIn("LOCK_SCAN_ERROR", out)
+    self.assertFalse(self.lock_file.exists())
 
 
 class AntigravityTestLockTest(_TestLockTests, unittest.TestCase):

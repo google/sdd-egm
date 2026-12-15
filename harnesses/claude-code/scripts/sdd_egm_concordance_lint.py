@@ -19,9 +19,24 @@ import argparse
 from pathlib import Path
 import re
 import sys
-from typing import List, Optional, Set, Union
+from typing import Dict, List, Optional, Set, Tuple, Union
 
 TRIAGE_LOG_NAME = "architecture_triage_log.md"
+VALID_ARCHETYPES: Set[str] = {"module", "container_service", "infra"}
+VALID_IMPL_STATUSES: Set[str] = {"NOT_STARTED", "EVAL_PENDING", "VERIFIED"}
+VALID_BRIEF_STATUSES: Set[str] = {"DRAFT", "HARDENED"}
+VALID_TEST_TIERS: Set[str] = {"unit", "linter", "probe", "eval"}
+DEPENDENCY_SENTINELS: Set[str] = {
+    "",
+    "none",
+    "n/a",
+    "null",
+    "nil",
+    "-",
+    "[]",
+}
+_SNAKE_CASE_RE = re.compile(r"^[a-z0-9]+(_[a-z0-9]+)*$")
+_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 
 
 def _find_repo_root(start_path: Path) -> Path:
@@ -230,10 +245,479 @@ def validate_agent_frontmatter(agent_text: str, agent_name: str) -> List[str]:
   return errors
 
 
+def _parse_frontmatter(content: str) -> Dict[str, str]:
+  """Extracts key-value metadata from leading YAML or HTML-comment frontmatter."""
+  block = ""
+  yaml_match = re.match(
+      r"^\s*---\s*\n(.*?)\n---(?:\s*\n|\s*$)", content, re.DOTALL
+  )
+  if yaml_match:
+    block = yaml_match.group(1)
+  else:
+    html_match = re.match(
+        r"^\s*<!--\s*\n(.*?)\n-->(?:\s*\n|\s*$)", content, re.DOTALL
+    )
+    if html_match:
+      block = html_match.group(1)
+
+  metadata: Dict[str, str] = {}
+  for raw_line in block.splitlines():
+    match = re.match(r"^([A-Za-z0-9_]+)\s*:\s*(.*)$", raw_line.strip())
+    if match:
+      val = match.group(2).strip().strip("'\"")
+      metadata[match.group(1)] = val
+  return metadata
+
+
+def _parse_list_tokens(raw_value: str) -> List[str]:
+  """Splits comma-separated values, strips backticks, and drops sentinels."""
+  tokens: List[str] = []
+  for part in raw_value.split(","):
+    cleaned = part.strip().strip("`").strip()
+    if cleaned.lower() in DEPENDENCY_SENTINELS:
+      continue
+    tokens.append(cleaned)
+  return tokens
+
+
+def _has_cycle(
+    nodes: Set[str], edges: Set[Tuple[str, str]]
+) -> Optional[List[str]]:
+  """Returns participating nodes if the directed graph has a cycle, else None."""
+  indegree: Dict[str, int] = {node: 0 for node in nodes}
+  adj: Dict[str, List[str]] = {node: [] for node in nodes}
+  for src, dst in edges:
+    if src in nodes and dst in nodes:
+      adj[src].append(dst)
+      indegree[dst] += 1
+  queue = sorted(node for node, deg in indegree.items() if deg == 0)
+  visited = 0
+  while queue:
+    curr = queue.pop(0)
+    visited += 1
+    for nxt in sorted(adj[curr]):
+      indegree[nxt] -= 1
+      if indegree[nxt] == 0:
+        queue.append(nxt)
+  if visited == len(nodes):
+    return None
+  return sorted(node for node, deg in indegree.items() if deg > 0)
+
+
+def _table_cells(row: str) -> List[str]:
+  """Splits a markdown table row into trimmed cell strings."""
+  parts = re.split(r"(?<!\\)\|", row.strip().strip("|"))
+  return [cell.strip() for cell in parts]
+
+
+def _extract_table_rows(
+    section_lines: List[str],
+) -> Optional[Tuple[List[str], List[List[str]]]]:
+  """Returns (headers, data_rows) for the first markdown table in section_lines."""
+  in_fence = False
+  fence_char = ""
+  fence_len = 0
+  table_lines: List[str] = []
+  for line in section_lines:
+    fence_match = _FENCE_RE.match(line)
+    if fence_match:
+      marker = fence_match.group(1)
+      if not in_fence:
+        in_fence = True
+        fence_char = marker[0]
+        fence_len = len(marker)
+      elif marker[0] == fence_char and len(marker) >= fence_len:
+        in_fence = False
+      continue
+    if in_fence:
+      continue
+    if line.lstrip().startswith("|"):
+      table_lines.append(line)
+    elif table_lines:
+      break
+  if len(table_lines) < 2:
+    return None
+  headers = _table_cells(table_lines[0])
+  rows: List[List[str]] = []
+  for row in table_lines[1:]:
+    if re.match(r"^\|\s*:?-{3,}", row.strip()):
+      continue
+    rows.append(_table_cells(row))
+  return headers, rows
+
+
+def _sibling_design_verified(brief_path: Path, cut_slug: str) -> bool:
+  """Returns True when specs/<cut_slug>/design.md marks sdd_impl_status: VERIFIED."""
+  design_path = brief_path.parent / "specs" / cut_slug / "design.md"
+  if not design_path.is_file():
+    return False
+  try:
+    meta = _parse_frontmatter(design_path.read_text(encoding="utf-8"))
+  except OSError:
+    return False
+  return meta.get("sdd_impl_status") == "VERIFIED"
+
+
+def _validate_brief_structure(
+    target: Path,
+    content: str,
+    lines: List[str],
+    declared_cut_slugs: Set[str],
+) -> List[str]:
+  """Validates architectural brief frontmatter, Section 5 cuts, Mermaid DAG, and CINV links."""
+  errors: List[str] = []
+  meta = _parse_frontmatter(content)
+  if not meta.get("sdd_system"):
+    errors.append(
+        f"[CONCORDANCE_ERROR: {target}:1: Brief frontmatter missing non-empty"
+        " sdd_system]"
+    )
+  brief_status = meta.get("sdd_status", "")
+  if brief_status not in VALID_BRIEF_STATUSES:
+    errors.append(
+        f"[CONCORDANCE_ERROR: {target}:1: Brief frontmatter sdd_status must be"
+        f" DRAFT or HARDENED, got {brief_status!r}]"
+    )
+  if not declared_cut_slugs:
+    errors.append(
+        f"[CONCORDANCE_ERROR: {target}:1: No Section 5 cuts declared]"
+    )
+    return errors
+
+  for slug in sorted(declared_cut_slugs):
+    if not _SNAKE_CASE_RE.match(slug):
+      errors.append(
+          f"[CONCORDANCE_ERROR: {target}:1: Cut slug {slug!r} must be lowercase"
+          " snake_case]"
+      )
+
+  # Collect Section 1 declared CINV-* IDs and Section 3 Mermaid graph outside other sections.
+  cinvs: Set[str] = set()
+  mermaid_nodes: Set[str] = set()
+  mermaid_edges: Set[Tuple[str, str]] = set()
+  found_mermaid = False
+
+  section = 0
+  in_fence = False
+  fence_char = ""
+  fence_len = 0
+  in_mermaid = False
+  for line in lines:
+    fence_match = _FENCE_RE.match(line)
+    if fence_match:
+      marker = fence_match.group(1)
+      info = fence_match.group(2).strip().lower()
+      if not in_fence:
+        in_fence = True
+        fence_char = marker[0]
+        fence_len = len(marker)
+        in_mermaid = section == 3 and info.startswith("mermaid")
+        if in_mermaid:
+          found_mermaid = True
+      elif marker[0] == fence_char and len(marker) >= fence_len:
+        in_fence = False
+        in_mermaid = False
+      continue
+    if in_fence:
+      if in_mermaid:
+        stripped = line.strip()
+        if not stripped or stripped.startswith((
+            "flowchart",
+            "graph",
+            "subgraph",
+            "end",
+            "%%",
+            "classDef",
+            "class ",
+            "style ",
+            "linkStyle",
+        )):
+          continue
+        edge_match = re.match(
+            r"^([A-Za-z0-9_-]+)(?:\[[^\]]*\]|\([^)]*\)|\{[^}]*\})?\s*--+(?:\|[^|]*\|)?-?>\s*([A-Za-z0-9_-]+)",
+            stripped,
+        )
+        if edge_match:
+          src, dst = edge_match.group(1), edge_match.group(2)
+          mermaid_nodes.add(src)
+          mermaid_nodes.add(dst)
+          mermaid_edges.add((src, dst))
+        else:
+          node_match = re.match(
+              r"^([A-Za-z0-9_-]+)(?:\s*(?:\[|\(|\{)|$)", stripped
+          )
+          if node_match:
+            mermaid_nodes.add(node_match.group(1))
+      continue
+
+    sec_match = re.match(r"^##\s+([0-9]+)(?:\.|\s)", line)
+    if sec_match:
+      section = int(sec_match.group(1))
+      continue
+    if section == 1:
+      for cinv in re.findall(r"\b(CINV-[A-Za-z0-9_-]+)\b", line):
+        cinvs.add(cinv)
+
+  if not found_mermaid:
+    errors.append(
+        f"[CONCORDANCE_ERROR: {target}:1: Section 3 missing mermaid flowchart]"
+    )
+
+  # Parse Section 5 Archetype, Depends on, and Upholds per cut.
+  declared_edges: Set[Tuple[str, str]] = set()
+  in_sec5 = False
+  current_slug: Optional[str] = None
+  current_line = 1
+  has_archetype = False
+  in_fence = False
+  for line_num, line in enumerate(lines, start=1):
+    fence_match = _FENCE_RE.match(line)
+    if fence_match:
+      marker = fence_match.group(1)
+      if not in_fence:
+        in_fence = True
+        fence_char = marker[0]
+        fence_len = len(marker)
+      elif marker[0] == fence_char and len(marker) >= fence_len:
+        in_fence = False
+      continue
+    if in_fence:
+      continue
+    if re.match(r"^##\s+5(?:\.|\s)", line):
+      in_sec5 = True
+      continue
+    if in_sec5 and re.match(r"^##\s+[0-9]+(?:\.|\s)", line):
+      if current_slug and not has_archetype:
+        errors.append(
+            f"[CONCORDANCE_ERROR: {target}:{current_line}: Cut '{current_slug}'"
+            " missing * **Archetype:**]"
+        )
+      in_sec5 = False
+      current_slug = None
+      continue
+    if not in_sec5:
+      continue
+
+    cut_match = re.match(
+        r"^###\s+Cut\b.*?`([a-zA-Z0-9_-]+)`", line
+    ) or re.match(r"^###\s+Cut\b.*?\(([a-zA-Z0-9_-]+)\)", line)
+    if cut_match:
+      if current_slug and not has_archetype:
+        errors.append(
+            f"[CONCORDANCE_ERROR: {target}:{current_line}: Cut '{current_slug}'"
+            " missing * **Archetype:**]"
+        )
+      current_slug = cut_match.group(1)
+      current_line = line_num
+      has_archetype = False
+      continue
+
+    if not current_slug:
+      continue
+
+    arch_match = re.match(r"^\s*\*\s+\*\*Archetype:\*\*\s*(.+)$", line)
+    if arch_match:
+      has_archetype = True
+      arch_val = arch_match.group(1).strip().strip("`")
+      if arch_val not in VALID_ARCHETYPES:
+        errors.append(
+            f"[CONCORDANCE_ERROR: {target}:{line_num}: Cut '{current_slug}' has"
+            f" invalid Archetype {arch_val!r}]"
+        )
+      continue
+
+    dep_match = re.match(r"^\s*\*\s+\*\*Depends on:\*\*\s*(.+)$", line)
+    if dep_match:
+      for dep in _parse_list_tokens(dep_match.group(1)):
+        if dep not in declared_cut_slugs:
+          errors.append(
+              f"[CONCORDANCE_ERROR: {target}:{line_num}: Cut '{current_slug}'"
+              f" Depends on unknown cut '{dep}']"
+          )
+        else:
+          declared_edges.add((dep, current_slug))
+      continue
+
+    upholds_match = re.match(r"^\s*\*\s+\*\*Upholds:\*\*\s*(.+)$", line)
+    if upholds_match:
+      for cinv in _parse_list_tokens(upholds_match.group(1)):
+        if cinv not in cinvs:
+          errors.append(
+              f"[CONCORDANCE_ERROR: {target}:{line_num}: Cut '{current_slug}'"
+              f" references undeclared invariant '{cinv}']"
+          )
+
+  if in_sec5 and current_slug and not has_archetype:
+    errors.append(
+        f"[CONCORDANCE_ERROR: {target}:{current_line}: Cut '{current_slug}'"
+        " missing * **Archetype:**]"
+    )
+
+  if found_mermaid:
+    missing_nodes = sorted(declared_cut_slugs - mermaid_nodes)
+    if missing_nodes:
+      errors.append(
+          f"[CONCORDANCE_ERROR: {target}:1: Section 3 Mermaid graph omits cuts"
+          f" {missing_nodes}]"
+      )
+    missing_edges = sorted(declared_edges - mermaid_edges)
+    if missing_edges:
+      errors.append(
+          f"[CONCORDANCE_ERROR: {target}:1: Section 3 Mermaid graph missing"
+          f" Depends on edges {missing_edges}]"
+      )
+    extra_edges = sorted(mermaid_edges - declared_edges)
+    if extra_edges:
+      errors.append(
+          f"[CONCORDANCE_ERROR: {target}:1: Section 3 Mermaid graph has extra"
+          f" edges not in Section 5 Depends on {extra_edges}]"
+      )
+
+  cycle_nodes = _has_cycle(declared_cut_slugs, declared_edges)
+  if cycle_nodes:
+    errors.append(
+        f"[CONCORDANCE_ERROR: {target}:1: Section 5 dependency cycle involving"
+        f" {cycle_nodes}]"
+    )
+  return errors
+
+
+def _validate_design_structure(
+    target: Path, content: str, lines: List[str]
+) -> List[str]:
+  """Validates design.md frontmatter and Section 4.1/4.2 consistency."""
+  errors: List[str] = []
+  meta = _parse_frontmatter(content)
+  archetype = meta.get("sdd_cut_archetype", "")
+  if archetype not in VALID_ARCHETYPES:
+    errors.append(
+        f"[CONCORDANCE_ERROR: {target}:1: Design frontmatter sdd_cut_archetype"
+        f" must be one of {sorted(VALID_ARCHETYPES)}, got {archetype!r}]"
+    )
+  impl_status = meta.get("sdd_impl_status", "")
+  if impl_status not in VALID_IMPL_STATUSES:
+    errors.append(
+        f"[CONCORDANCE_ERROR: {target}:1: Design frontmatter sdd_impl_status"
+        f" must be one of {sorted(VALID_IMPL_STATUSES)}, got {impl_status!r}]"
+    )
+
+  # Slice Section 4.1 and Section 4.2 within Section 4.
+  sec4_lines: List[str] = []
+  in_sec4 = False
+  for line in lines:
+    if re.match(r"^##\s+4(?:\.|\s)", line):
+      in_sec4 = True
+      continue
+    if in_sec4 and re.match(r"^##\s+[0-9]+(?:\.|\s)", line):
+      break
+    if in_sec4:
+      sec4_lines.append(line)
+
+  sub41_lines: List[str] = []
+  sub42_lines: List[str] = []
+  active_sub = ""
+  for line in sec4_lines:
+    if re.match(r"^###\s+(?:Subsection\s+)?4\.1\b", line):
+      active_sub = "4.1"
+      continue
+    if re.match(r"^###\s+(?:Subsection\s+)?4\.2\b", line):
+      active_sub = "4.2"
+      continue
+    if re.match(r"^###\s+", line):
+      active_sub = ""
+      continue
+    if active_sub == "4.1":
+      sub41_lines.append(line)
+    elif active_sub == "4.2":
+      sub42_lines.append(line)
+
+  parsed_41 = _extract_table_rows(sub41_lines)
+  if parsed_41 is None:
+    errors.append(
+        f"[CONCORDANCE_ERROR: {target}:1: Section 4.1 missing Deliverable"
+        " Status table]"
+    )
+    return errors
+  headers_41, rows_41 = parsed_41
+  norm_41 = [h.lower() for h in headers_41]
+  if "deliverable" not in norm_41 or "test tier" not in norm_41:
+    errors.append(
+        f"[CONCORDANCE_ERROR: {target}:1: Section 4.1 table must include"
+        " 'Deliverable' and 'Test Tier' columns]"
+    )
+    return errors
+  deliv_idx = norm_41.index("deliverable")
+  tier_idx_41 = norm_41.index("test tier")
+  seen_deliverables: Set[str] = set()
+  tiers_41: Set[str] = set()
+  for row in rows_41:
+    if len(row) <= max(deliv_idx, tier_idx_41):
+      continue
+    deliv = row[deliv_idx].strip().strip("`").strip()
+    tier = row[tier_idx_41].strip().strip("`").strip().lower()
+    if deliv in seen_deliverables:
+      errors.append(
+          f"[CONCORDANCE_ERROR: {target}:1: Duplicate deliverable '{deliv}' in"
+          " Section 4.1]"
+      )
+    seen_deliverables.add(deliv)
+    if tier not in VALID_TEST_TIERS:
+      errors.append(
+          f"[CONCORDANCE_ERROR: {target}:1: Invalid Test Tier {tier!r} for"
+          f" '{deliv}' in Section 4.1]"
+      )
+    else:
+      tiers_41.add(tier)
+
+  parsed_42 = _extract_table_rows(sub42_lines)
+  if parsed_42 is None:
+    errors.append(
+        f"[CONCORDANCE_ERROR: {target}:1: Section 4.2 missing Coverage table]"
+    )
+    return errors
+  headers_42, rows_42 = parsed_42
+  norm_42 = [h.lower() for h in headers_42]
+  tier_idx_42 = next(
+      (
+          i
+          for i, h in enumerate(norm_42)
+          if h in {"primary verification tier", "test tier"}
+      ),
+      None,
+  )
+  if tier_idx_42 is None:
+    errors.append(
+        f"[CONCORDANCE_ERROR: {target}:1: Section 4.2 table must include"
+        " 'Primary Verification Tier' or 'Test Tier']"
+    )
+    return errors
+  tiers_42: Set[str] = set()
+  for row in rows_42:
+    if len(row) <= tier_idx_42:
+      continue
+    tier = row[tier_idx_42].strip().strip("`").strip().lower()
+    if tier not in VALID_TEST_TIERS:
+      errors.append(
+          f"[CONCORDANCE_ERROR: {target}:1: Invalid tier {tier!r} in Section"
+          " 4.2]"
+      )
+    else:
+      tiers_42.add(tier)
+
+  unbacked_tiers = sorted(tiers_41 - tiers_42)
+  if unbacked_tiers:
+    errors.append(
+        f"[CONCORDANCE_ERROR: {target}:1: Section 4.1 uses Test Tier(s)"
+        f" {unbacked_tiers} not present in Section 4.2]"
+    )
+  return errors
+
+
 def lint_document(
     target_path: Union[str, Path],
     docroot: Optional[Union[str, Path]] = None,
     cut_slug: Optional[str] = None,
+    check_structure: bool = False,
 ) -> int:
   """Lints a target document for referential integrity and cut slug concordance.
 
@@ -315,24 +799,52 @@ def lint_document(
 
   declared_cut_slugs: Set[str] = set()
   exempt_planned_paths: Set[str] = set()
+  exempt_resolved_targets: Set[Path] = set()
 
   if is_architecture_brief:
     in_section_5 = False
     current_cut_slug: Optional[str] = None
     current_cut_status: Optional[str] = None
     current_target_doc: Optional[str] = None
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
 
     def commit_cut():
       nonlocal current_cut_slug, current_cut_status, current_target_doc
       if current_cut_slug:
         declared_cut_slugs.add(current_cut_slug)
-        if current_cut_status and current_cut_status != "Completed" and current_target_doc:
+        is_completed = (
+            current_cut_status == "Completed"
+            or _sibling_design_verified(target, current_cut_slug)
+        )
+        if current_cut_status and not is_completed and current_target_doc:
           exempt_planned_paths.add(current_target_doc)
+          if not current_target_doc.startswith("/"):
+            exempt_resolved_targets.add(
+                (docroot_path / current_target_doc).resolve()
+            )
+            exempt_resolved_targets.add(
+                (target.parent / current_target_doc).resolve()
+            )
       current_cut_slug = None
       current_cut_status = None
       current_target_doc = None
 
     for line_number, line in enumerate(lines, start=1):
+      fence_match = _FENCE_RE.match(line)
+      if fence_match:
+        marker = fence_match.group(1)
+        if not in_fence:
+          in_fence = True
+          fence_char = marker[0]
+          fence_len = len(marker)
+        elif marker[0] == fence_char and len(marker) >= fence_len:
+          in_fence = False
+        continue
+      if in_fence:
+        continue
+
       if re.match(r"^##\s+5(?:\.|\s)", line):
         in_section_5 = True
         continue
@@ -342,10 +854,12 @@ def lint_document(
         continue
 
       if in_section_5:
-        cut_header_match = re.match(r"^###\s+Cut.*?(?:`([a-zA-Z0-9_-]+)`|\(([a-zA-Z0-9_-]+)\))", line)
+        cut_header_match = re.match(
+            r"^###\s+Cut\b.*?`([a-zA-Z0-9_-]+)`", line
+        ) or re.match(r"^###\s+Cut\b.*?\(([a-zA-Z0-9_-]+)\)", line)
         if cut_header_match:
           commit_cut()
-          current_cut_slug = cut_header_match.group(1) or cut_header_match.group(2)
+          current_cut_slug = cut_header_match.group(1)
           continue
         if re.match(r"^###\s+Cut\b", line):
           sys.stderr.write(
@@ -374,7 +888,23 @@ def lint_document(
     return 1
 
   in_section_4 = False
+  in_fence = False
+  fence_char = ""
+  fence_len = 0
   for line_number, line in enumerate(lines, start=1):
+    fence_match = _FENCE_RE.match(line)
+    if fence_match:
+      marker = fence_match.group(1)
+      if not in_fence:
+        in_fence = True
+        fence_char = marker[0]
+        fence_len = len(marker)
+      elif marker[0] == fence_char and len(marker) >= fence_len:
+        in_fence = False
+      continue
+    if in_fence:
+      continue
+
     if is_architecture_brief:
       if re.match(r"^##\s+4(?:\.|\s)", line):
         in_section_4 = True
@@ -412,6 +942,11 @@ def lint_document(
       docroot_resolved = docroot_path.resolve()
       docroot_target = (docroot_path / clean_link).resolve()
       parent_target = (target.parent / clean_link).resolve()
+      if (
+          docroot_target in exempt_resolved_targets
+          or parent_target in exempt_resolved_targets
+      ):
+        continue
       docroot_ok = (
           docroot_target.is_relative_to(docroot_resolved)
           and docroot_target.exists()
@@ -442,6 +977,19 @@ def lint_document(
             )
             return 1
 
+  if check_structure:
+    struct_errors: List[str] = []
+    if is_architecture_brief:
+      struct_errors = _validate_brief_structure(
+          target, content, lines, declared_cut_slugs
+      )
+    elif target.name == "design.md":
+      struct_errors = _validate_design_structure(target, content, lines)
+    if struct_errors:
+      for err in struct_errors:
+        sys.stderr.write(f"{err}\n")
+      return 1
+
   return 0
 
 
@@ -452,22 +1000,27 @@ def main(argv: Optional[List[str]] = None) -> int:
     argv: Optional list of argument strings. Defaults to sys.argv[1:] when None.
 
   Returns:
-    int: Exit code 0 on clean pass; exit code 1 on link failure, undeclared cut slug,
-      eval contract violation, or missing target file.
+    int: Exit code 0 on clean pass; exit code 1 on link failure, undeclared cut
+    slug,
+      structural contract violation, or missing target file.
 
   Preconditions:
-    argv is None or a sequence of CLI argument strings including '--target <path>'.
+    argv is None or a sequence of CLI argument strings including '--target
+    <path>'.
 
   Side Effects:
-    Reads target markdown files from disk and writes diagnostic error messages or
+    Reads target markdown files from disk and writes diagnostic error messages
+    or
     CLI usage output to sys.stderr / sys.stdout.
 
   Raises:
     SystemExit: Raised by argparse.ArgumentParser.parse_args when required CLI
-      arguments (such as '--target') are missing, invalid, or '--help' is passed.
+      arguments (such as '--target') are missing, invalid, or '--help' is
+      passed.
 
   Thread-Safety Invariant:
-    Thread-safe when invoked with an explicit argv list; relies on process-global
+    Thread-safe when invoked with an explicit argv list; relies on
+    process-global
     sys.argv and sys.stderr streams when argv is None.
   """
   parser = argparse.ArgumentParser(
@@ -476,9 +1029,15 @@ def main(argv: Optional[List[str]] = None) -> int:
   parser.add_argument("--target", required=True, help="Target markdown document to lint.")
   parser.add_argument("--docroot", default=None, help="Root repository directory.")
   parser.add_argument("--cut-slug", default=None, help="Optional cut slug to verify against Section 5.")
+  parser.add_argument(
+      "--structure",
+      action="store_true",
+      default=False,
+      help="Also run deterministic structural checks on brief/design docs.",
+  )
 
   args = parser.parse_args(argv)
-  return lint_document(args.target, args.docroot, args.cut_slug)
+  return lint_document(args.target, args.docroot, args.cut_slug, args.structure)
 
 
 if __name__ == "__main__":

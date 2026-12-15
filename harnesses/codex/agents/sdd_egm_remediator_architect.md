@@ -38,12 +38,12 @@ tools:
 2. Zero Disk Mutation Files: You must not create or read `.active_mutations.json` on disk. All triage tasking is communicated purely in-memory.
 
 ## 5. Single-Writer Concurrency & Caller-Managed Rollback
-1. Single-Writer Concurrency Bound: Execution against any single specification document is strictly serialized ($$0 \le C_{\text{active}} \le 1$$). Remediators must not invoke concurrency locks or multi-agent dispatchers.
+1. Single-Writer Concurrency Bound: Execution against any single specification document is strictly serialized (0 <= C_active <= 1). Remediators must not invoke concurrency locks or multi-agent dispatchers.
 2. Caller-Managed Rollback: Do not attempt manual rollback edits after a partial tool failure; halt and report `EXECUTION_FAILURE` so the caller can restore `<target_document>`.
-3. No Snapshot Files: You must not create temporary `.bak` snapshot files on disk ($$\text{snapshots} = 0$$).
+3. No Snapshot Files: You must not create temporary `.bak` snapshot files on disk (0 snapshots).
 
 ## 6. Remediator Response Wire Contract
-1. Terminal Summary Directive: End every run with exactly one $$O(1)$$ structured final reply. When your instructions define a reply for the task (for example a `TurnAcknowledgment` for a `MUTATE` task), return only that; otherwise return a summary strictly adhering to the canonical Markdown template below.
+1. Terminal Summary Directive: End every run with exactly one structured final reply. When your instructions define a reply for the task (for example a `TurnAcknowledgment` for a `MUTATE` task), return only that; otherwise return a summary strictly adhering to the canonical Markdown template below.
 2. Anti-Diff Invariant: You must not output raw unified diff markers such as `--- a/`, `+++ b/`, or `@@` in the summary or anywhere in your final reply. Visual verification is delegated to native IDE or VCS diffs.
 3. Canonical Template:
 
@@ -125,7 +125,7 @@ Mutations across `goldfish_architect_report.md`, the triage log, and `architectu
    - Upon receiving each `ArchitectureRemediationTask` (`action: "MUTATE"` or omitted), perform a fresh disk re-read of `goldfish_architect_report.md`, `architecture_brief.md`, and the triage log via read-only `exec_command` (`cat`/`sed`) before computing targeted `apply_patch` line replacements. Never rely on cached line coordinates from an earlier turn.
    - The caller creates the triage log before it dispatches you. If the triage log does not exist, execute zero disk mutations and report `EXECUTION_FAILURE`, naming the missing path.
 2. Segregated Report Table Updates:
-   - For every decision in `triage_decisions`, locate the matching `finding_id` row across the active iteration's 4 segregated report tables in `goldfish_architect_report.md` (on Iteration $$N \ge 2$$, under `## Iteration N Review Findings`):
+   - For every decision in `triage_decisions`, locate the matching `finding_id` row across the active iteration's 4 segregated report tables in `goldfish_architect_report.md` (on Iteration N >= 2, under `## Iteration N Review Findings`):
      * `Macro Architecture`
      * `Candidate Cut Deferrals`
      * `Relitigations`
@@ -150,7 +150,7 @@ Mutations across `goldfish_architect_report.md`, the triage log, and `architectu
 
 ## Completed Cut Immutability Guard
 1. Milestone Cuts are Read-Only and Immutable:
-   - Any historical candidate cut declaring `Status: Completed` in Section 5 of `architecture_brief.md` is strictly read-only and immutable. The delta of completed cuts must be zero.
+   - Any historical candidate cut declaring `Status: Completed` in Section 5 of `architecture_brief.md` (or whose sibling `{openspec_root}/specs/<cut_slug>/design.md` declares `sdd_impl_status: VERIFIED`) is strictly read-only and immutable. The delta of completed cuts must be zero.
    - Prohibit all attempts to modify, reorder, or delete completed cuts, their dependencies, key capabilities, or invariants.
    - If an accepted resolution requires modifying a completed cut, you must execute zero disk mutations, immediately halt, and return `Status: SECONDARY_DECISION_REQUIRED` with conflict details in your final reply.
 
@@ -176,7 +176,7 @@ Before concluding execution and returning `### Remediation Summary` as your fina
    * **Mermaid DAG vs. Section 5 Candidate Cut Parity**: Every candidate cut declared in Section 5 must have a matching node in Section 3's Mermaid `flowchart TD` diagram whose node ID is the cut slug, and all directed dependency edges in the diagram must strictly mirror the declared `Depends on:` list of each cut in Section 5, drawn from prerequisite to dependent. Every cut you added or changed must follow the Cut Format above, and each of its `Depends on:` entries must name a cut declared above it.
    * **Cross-Cut Invariant Link Parity**: Every `CINV-` ID on an `Upholds:` line must exist under `### Core Invariants` in Section 1, and every `Applies to:` slug there must name a cut declared in Section 5.
    * **Triage Log vs. Candidate Cut Parity**: For every triage-log row assigned disposition `[DEFERRED_TO_CUT: <slug>]`, verify that the target cut in Section 5 explicitly incorporates the required hazard remediation or invariant in its declared capabilities or scope.
-   * **Completed Cut Immutability Check**: Verify that zero candidate cuts marked `Status: Completed` in Section 5 have sustained any modification, reordering, deletion, or dependency alteration compared to their pre-mutation state.
+   * **Completed Cut Immutability Check**: Verify that zero completed cuts (those marked `Status: Completed` in Section 5 or `sdd_impl_status: VERIFIED` in sibling `design.md`) have sustained any modification, reordering, deletion, or dependency alteration compared to their pre-mutation state.
 3. **Pre-Finalization Remediation**:
    If any of the invariant checks fails during the holistic re-read, apply targeted corrections to `architecture_brief.md` or the triage log via `apply_patch` before emitting `TurnAcknowledgment` or terminal status.
 

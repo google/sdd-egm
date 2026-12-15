@@ -14,7 +14,9 @@
  limitations under the License.
 -->
 
-# `/sdd-egm:sdd-egm-build` Reference: Container Service (`container_service`)
+# `/sdd-egm:sdd-egm-build` Reference: Procedural Code (`module` & `container_service`)
+
+This guide drives both code-delivering archetypes (`module` and `container_service`). Rules labeled **`[container_service only]`** apply solely when `sdd_cut_archetype: container_service` (or when `design.md` declares a container recipe such as `Dockerfile` / `Containerfile`).
 
 ## Step 2: Red Phase (Test Compilation & Baseline Verification)
 1. **Unlock Stale Test Lock & Dispatch Red Implementer Subagent (New-File-First Brownfield Scoping)**:
@@ -28,12 +30,12 @@
    * **Unit Tests**: Physically execute the newly compiled unit test suite directly via the project test runner:
      `pytest <test_file> -v` (or `npm test`, `cargo test`, `go test ./...`).
      Confirm True Red failure (`exit code != 0` on the net-new/delta requirement assertions; pre-existing baseline or preservation tests in a modified test file may pass). If `0 failed` (`exit code 0`) is returned or a net-new capability test passes before production code exists, reject as a `False Positive Red State` and delegate back to a fresh `sdd-egm-red-implementer` (Rule 8 handover).
-   * **Behavioral Evaluations (`Test Tier: eval`) — When Live Evaluations Are Enabled**:
-     Execute each unique `* **Eval Harness:**` suite declared in `design.md` Section 4 directly via `<eval_runner_cmd>` against the pre-Green codebase to confirm True Red (`exit code != 0`):
+   * **Behavioral Evaluations (`eval` tier in Section 4.2) — When Live Evaluations Are Enabled**:
+     Execute each unique `eval` suite declared in `design.md` Section 4.2 (`Test File / Probe`) directly via `<eval_runner_cmd>` against the pre-Green codebase to confirm True Red (`exit code != 0`):
      - Reject exit code `0` before Green implementation as a `False Positive Red State` and delegate back to a fresh `sdd-egm-red-implementer` (Rule 8 handover).
      - Delegate harness `SyntaxError` or `ImportError` crashes back to a fresh `sdd-egm-red-implementer` (Rule 8 handover) so harness defects are fixed before `.test_lock.json` is snapshotted in Step 3.
      - Reject `0 passed` / `SKIPPED` runs (zero live scenarios executed) as environment faults rather than accepting them as True Red.
-   * **Behavioral Evaluations (`Test Tier: eval`) — When `EVAL_PENDING` Is Selected**:
+   * **Behavioral Evaluations (`eval` tier in Section 4.2) — When `EVAL_PENDING` Is Selected**:
      Verify `tests/eval/` syntax and test collection (`py_compile` / `--collect-only` or `--dry-run`) without live API calls before committing the Red baseline.
 3. **Red Baseline VCS Commit (Optional by VCS)**:
    * Upon True Red verification, run `commit_files(<target_test_files>, "test: red-phase test baseline for <subsystem_id>")` (`SKILL.md` Step 1.1).
@@ -42,7 +44,8 @@
 
 ## Step 3: Pre-Green Test Rigor Audit & Remediation (Delta-Only Scoping)
 1. **Dispatch Test Audit Swarm Synthesizer**:
-   * Scope `TargetTestFiles` strictly to the cut's net-new/modified test delta files plus any declared eval harnesses on disk—**omit untouched pre-existing brownfield baseline test files** so auditors never cold-audit untouched legacy suites.
+   * Scope `TargetTestFiles` strictly to `<target_test_files>` from Step 2 (the cut's net-new/modified test delta files plus any declared eval harnesses on disk)—**omit untouched pre-existing brownfield baseline test files** so auditors never cold-audit untouched legacy suites.
+   * **`Iteration == 1` Non-Pruning Rule**: Because Step 2.3 may have committed the Red baseline (leaving a clean VCS working tree), on `Iteration == 1` the Test Audit swarm MUST NEVER carryover-prune or return `FAST_PASS` on an empty working-tree diff—pass `<target_test_files>` directly in `TargetTestFiles` and mark net-new/modified cut files in `FileStatus` as `"new"` or `"modified"`.
    * Derive `FileStatus` (`new` / `modified` / `unchanged`) and `TestDiff` (VCS diff or concise hunk summary for `modified` files) from VCS status/diff, and include `TestRunnerConfig` (`pyproject.toml` / `pytest.ini` / `BUILD`) when present. On `Iteration >= 2`, populate `ModifiedTestFiles` with only the files edited during remediation, mark untouched cut test/eval files `"unchanged"` in `FileStatus`, and pass `ActiveRequirements`.
    * Dispatch `sdd-egm-synthesizer-test-audit` via `Agent` passing the JSON wire payload in the invocation prompt:
      ```json
@@ -64,9 +67,9 @@
      *(Omit optional delta keys such as `ModifiedTestFiles`, `TestDiff`, `ActiveRequirements`, or `TestRunnerConfig` when not applicable on Iteration 1, and `RepoRulesFiles` when the repository has no rules files.)*
    * Read the synthesizer's JSON completion envelope: `Status` (`APPROVED` | `CHANGES_REQUESTED` | `ESCALATE_SPEC_CONFLICT`), `ReportPath`, `BlockerCount`, `MajorCount` (and optional `ConflictSummary`).
 2. **Test Remediation, True-Red Re-Check & Diff-Scoped Re-Audit (Step 3.5)**:
-   * **Spec-Conflict Escalation**: If `Status == "ESCALATE_SPEC_CONFLICT"` (or `sdd-egm-red-implementer` reports `Outcome: IMPASSE_SPEC_AMBIGUITY`), halt Step 3 immediately and present the exact conflict/spec ambiguity and numbered resolution options directly in plain chat Markdown (never invoke `AskUserQuestion`) and wait for the engineer's reply instead of looping.
+   * **Spec-Conflict Escalation**: If `Status == "ESCALATE_SPEC_CONFLICT"` (or `sdd-egm-red-implementer` reports `Outcome: IMPASSE_SPEC_AMBIGUITY`), halt Step 3 immediately and follow **§Mid-Build Design Amendment** below instead of looping.
    * If `Status == "CHANGES_REQUESTED"`, spawn a fresh `sdd-egm-red-implementer` with the blocking (`🔴 Blocker`) and actionable (`🟡 Major`) findings and the 4-Part Handover Context (Rule 8). Do **NOT** dispatch `🟢 Nit` findings on untouched sibling test files—leave untouched sibling files byte-identical to prevent Nit churn.
-   * After Red finishes remediation, **re-verify True Red execution** on the modified tests (and green on preserved baseline tests) before running `amend_files(<modified_test_files>)` (Rule 9) to update only test files in the Red baseline commit.
+   * After Red finishes remediation, **re-verify True Red execution** on the modified tests (and green on preserved baseline tests) before running `amend_files(<modified_test_files>)` (Step 1.1) to update only test files in the Red baseline commit.
    * Re-run `sdd-egm-synthesizer-test-audit` with incremented `Iteration`, `ModifiedTestFiles` scoped strictly to the files edited during remediation, `FileStatus` marking untouched cut unit/eval files `"unchanged"` (so unchanged tiers like `eval_rigor` are pruned cleanly), and updated `TestDiff` until `Status == "APPROVED"`.
    * Then return to `SKILL.md` Step 3 Track A to present Confirmation 1 and snapshot `.test_lock.json`.
 
@@ -75,13 +78,13 @@
    * Spawn `sdd-egm-green-implementer` via `Agent` passing `design.md`, the read-only test paths, and the stub files Red staged (a starting point, not a limit: Green lays out the production code itself and lists every file it creates or changes under `What changed`). Each later turn of the Step 4 inner loop (`Step 4a` / `Step 4b`) and each Step 5 repair round spawns a fresh `sdd-egm-green-implementer` with the same inputs and the 4-Part Handover Context (Rule 8).
    * Put the `RepoRulesFiles` line (Step 2.1) in this prompt and in every later Green prompt, Step 5 repair rounds included. End this prompt, and the first prompt to every fresh `sdd-egm-green-implementer` spawned in Step 5, with the `DefaultRules` block (Step 2.1).
 2. **Orchestrator Impasse, Broken-Test Amendment (Step 4.5) & Tampering Interception**:
-   * Follow `SKILL.md` Step 4 Track A.2 on every iteration (`IMPASSE_BROKEN_TEST` handling and `sdd_egm_test_lock.py verify`).
-3. **Step 4a (Fast Offline Inner Loop: Native Unit Tests, Static Linters & `hadolint`)**:
+   * Follow `SKILL.md` Step 4 Track A.2 on every iteration (`IMPASSE_BROKEN_TEST`, `IMPASSE_SPEC_AMBIGUITY` via **§Mid-Build Design Amendment** below, and `sdd_egm_test_lock.py verify`).
+3. **Step 4a (Fast Offline Inner Loop: Native Unit Tests & Static Linters)**:
    * Iterate offline unit tests and static linters until `100%` pass while verifying `.test_lock.json` on each iteration:
    * Run native unit tests directly:
      `pytest -q --tb=short` (or `npm test`, `cargo test`, `go test ./...`) with `CI=true` (max 10 iterations).
    * **Step 4a Post-Green Pre-Critic Static Linters**:
-     Requirements marked with `* **Test Tier:** linter` and code hygiene are verified through the static linters. Discover project-configured static linters via config-presence checks:
+     Requirements verified at `linter` tier in Section 4.2 and general code hygiene are checked through the project's static linters. Discover project-configured static linters via config-presence checks:
      * Python: Detects `pyproject.toml` with `[tool.ruff]` or `ruff.toml` -> `ruff check <files>`. Detects `pyproject.toml` with `[tool.mypy]` or `mypy.ini` -> `mypy <files>`.
      * Rust: Detects `Cargo.toml` -> `cargo clippy`.
      * Node: Detects `eslint.config.*` or `.eslintrc*` -> `eslint <files>`.
@@ -92,29 +95,41 @@
      If no matching files exist for a tool, emit `[LINTER_SKIPPED: no matching files]` and proceed with exit code 0.
      If an installed tool emits lint/type violations (non-zero exit code), launch a fresh `sdd-egm-green-implementer` (Rule 8 handover) to fix them.
      If `design.md` Section 4 declares additional read-only static validator or compiler commands under `linter` tier, execute those declared commands directly in Step 4a and route any non-zero failure to a fresh `sdd-egm-green-implementer` (Rule 8 handover).
-   * When `design.md` Section 4 lists a `Dockerfile` or `Containerfile` deliverable, after unit tests pass 100%, execute `hadolint <target_recipe_path>` directly asserting exit code 0 and container directive containment (non-root `USER`, port, `ENTRYPOINT`), and report the results in chat.
+   * **`[container_service only]` Container Recipe Check**: When `design.md` Section 4 lists a `Dockerfile` or `Containerfile` deliverable, after unit tests pass `100%`, execute `hadolint <target_recipe_path>` directly asserting exit code 0 and container directive containment (non-root `USER`, port, `ENTRYPOINT`), and report the results in chat.
 4. **Step 4b (True Green Live Eval Verification — When Live Evaluations Are Enabled)**:
-   * Once `Step 4a` offline unit tests and static linters pass `100%`, execute each unique `* **Eval Harness:**` suite declared in `design.md` Section 4 directly via `<eval_runner_cmd>` asserting True Green (`exit code == 0`):
-     - **Step 4b Failure & Regression-Guarded Repair Loop (`INV-5`)**: On any `Step 4b` scenario failure, output the failing scenario ID, assertion traceback or judge rubric output, and command in chat; delegate production prompt or code repair to a fresh `sdd-egm-green-implementer` (Rule 8 handover); and re-verify `.test_lock.json`, `Step 4a` offline unit tests, and `Step 4a` static linters (`100%` pass) before re-running live evaluations.
+   * Once `Step 4a` offline unit tests and static linters pass `100%`, execute each unique `eval`-tier suite declared in `design.md` Section 4.2 (`Test File / Probe`) directly via `<eval_runner_cmd>` asserting True Green (`exit code == 0`):
+     - **Step 4b Failure & Regression-Guarded Repair Loop**: On any `Step 4b` scenario failure, output the failing scenario ID, assertion traceback or judge rubric output, and command in chat; delegate production prompt or code repair to a fresh `sdd-egm-green-implementer` (Rule 8 handover); and re-verify `.test_lock.json`, `Step 4a` offline unit tests, and `Step 4a` static linters (`100%` pass) before re-running live evaluations.
      - **Infrastructure & Zero-Skip Fault Handling**: Treat `0 passed` / `SKIPPED` runs and transient API/auth faults (`401/403`, `429`, `5xx`, timeouts) as infrastructure/environment faults rather than True Green or delegated prompt repairs.
      - **Eval Harness Bug (`Step 4.5`)**: Route genuine eval harness bugs (`IMPASSE_BROKEN_TEST`) through Step 4.5 above.
      - Upon `Step 4b` `exit code == 0`, record `eval_status: LIVE_VERIFIED` (`eval_pending_requirements: 0`). When `EVAL_PENDING` was selected by the engineer in Step 1, record `eval_status: EVAL_SKIPPED` (`eval_pending_requirements: <count>`). When zero `eval`-tier deliverables exist in `design.md` Section 4, record `eval_status: NOT_APPLICABLE`.
    * Then return to `SKILL.md` Step 4 Track A.3 to present Confirmation 2.
 
-## Step 5: Post-Green Code Critic Swarm & Container Hygiene
-1. **Domain Critic Swarm & Asymmetric Repair Scoping**:
-   * On Iteration 1: Dispatch `sdd-egm-synthesizer-code-critic` via `Agent` with Mock Trap operational exemption for external cloud APIs, `SubsystemId: <subsystem_id>`, `DesignFile: {openspec_root}/specs/<subsystem_id>/design.md`, `TargetArtifact: {openspec_root}/specs/<subsystem_id>/code_critic_report.md`, `TargetProductionFiles` (`<target_production_files>`: every production file the build created or changed, including modules Green added), full `TargetTestFiles`, `ModifiedTestFiles: []`, `RepoRulesFiles` (Step 2.1, when found), `DefaultRules` (Step 2.1), and `Iteration: 1` (never include closed SDD artifacts such as `goldfish_review_report.md`, `test_audit_report.md`, `code_critic_report.md`, `architecture_brief.md`, or `architecture_triage_log.md` in `ContextDocuments`).
-   * On Iteration >= 2 (Repair Iteration), dispatch a fresh `sdd-egm-synthesizer-code-critic` with the same `SubsystemId`, `DesignFile`, `TargetArtifact`, `RepoRulesFiles`, `DefaultRules`, and Mock Trap operational exemption, and:
+## Step 5: Post-Green Code Critic Swarm
+1. **Dispatch Synthesizer Critic Swarm & Asymmetric Repair Scoping**:
+   * **Anti-Contamination Rule**: Never forward Green's self-justifications, claims of compliance, or implementation narratives into Step 5 Code Critic prompts—pass only objective artifacts (diff, file paths, `design.md`, and prior report findings).
+   * On Iteration 1: Dispatch `sdd-egm-synthesizer-code-critic` via `Agent` passing `SubsystemId: <subsystem_id>`, `DesignFile: {openspec_root}/specs/<subsystem_id>/design.md`, `TargetArtifact: {openspec_root}/specs/<subsystem_id>/code_critic_report.md`, `TargetProductionFiles` (`<target_production_files>`: every production file the build created or changed, including modules Green added), full `TargetTestFiles`, `ModifiedTestFiles: []`, `RepoRulesFiles` (Step 2.1, when found), `DefaultRules` (Step 2.1), and `Iteration: 1` (never include closed SDD artifacts such as `goldfish_review_report.md`, `test_audit_report.md`, `code_critic_report.md`, `architecture_brief.md`, or `architecture_triage_log.md` in `ContextDocuments`). **`[container_service only]`**: Include the Mock Trap operational exemption for external cloud APIs in the invocation prompt.
+   * On Iteration >= 2 (Repair Iteration), dispatch a fresh `sdd-egm-synthesizer-code-critic` with the same `SubsystemId`, `DesignFile`, `TargetArtifact`, `RepoRulesFiles`, and `DefaultRules` (**`[container_service only]`**: keep the Mock Trap operational exemption), and:
      - Compute repair delta from the files modified during the repair turn (or via VCS diff against the Red baseline commit in `git`, `hg`, or `jj`).
      - Scope `TargetProductionFiles` to production files modified in the repair delta.
      - Populate `ModifiedTestFiles` with test files modified during the repair delta.
      - Preserve full `TargetTestFiles` context to maintain broader regression assertions.
    * `sdd-egm-synthesizer-code-critic` coordinates the 7-lens code critic swarm via batch wave dispatch and emits `code_critic_report.md`.
-2. **Inline 4-Point Container Recipe Hygiene Audit**:
-   * Orchestrator performs active inline 4-point container recipe hygiene audit:
+2. **`[container_service only]` Inline 4-Point Container Recipe Hygiene Audit**:
+   * When `sdd_cut_archetype: container_service` (or a container recipe is modified/created), perform an inline 4-point container recipe hygiene audit:
      - Point 1: Non-root `USER` directive.
      - Point 2: Immutable base image version tag (rejecting mutable `:latest`).
      - Point 3: Zero plaintext secrets in `ARG` or `ENV`.
      - Point 4: Declared `EXPOSE` port and functional `ENTRYPOINT` or `CMD`.
    * Report container recipe hygiene results in chat.
-   * Then return to `SKILL.md` Step 5 Track A & B for the Executive Triage Menu, Strict Fix Delegation, and Confirmation 3.
+3. **Executive Triage & Confirmation 3**:
+   * Return to `SKILL.md` Step 5 Track A & B for the Executive Triage Menu, Strict Fix Delegation, and Confirmation 3.
+
+## Mid-Build Design Amendment (On `IMPASSE_SPEC_AMBIGUITY` or `ESCALATE_SPEC_CONFLICT`)
+
+When `sdd-egm-red-implementer` or `sdd-egm-green-implementer` returns `Outcome: IMPASSE_SPEC_AMBIGUITY`, or `sdd-egm-synthesizer-test-audit` returns `Status: ESCALATE_SPEC_CONFLICT`:
+1. **Halt & Present Options (Never Silently Edit `design.md`)**: Stop the active Red/Audit/Green loop immediately without modifying `design.md` or tests. Present the exact contradiction or ambiguity (citing the conflicting `design.md` sections or external constraint), 2–3 concrete resolution options, and the exact proposed `design.md` edit, and present numbered resolution options directly in plain chat Markdown (never invoke `AskUserQuestion`) and wait for explicit engineer approval.
+2. **Cross-Cut / Brief-Level Escalation Boundary**: If resolving the conflict requires changing cross-cut invariants, cut boundaries, shared schemas/ownership, or anything in `architecture_brief.md`, do **NOT** amend `design.md` or `architecture_brief.md` mid-build—halt cleanly (preserving `sdd_impl_status: NOT_STARTED` and any existing `.test_lock.json`) and direct the engineer to amend upstream via `/sdd-egm:sdd-egm-architect-review` (for brief-level changes) or `/sdd-egm:sdd-egm-review <subsystem_id>` (for design-level re-review) without reading or invoking those skills.
+3. **Cut-Local Amendment Execution (Only After Explicit Engineer Approval)**:
+   * Apply only the approved cut-local edit to `design.md` (preserving `sdd_impl_status: NOT_STARTED` and unchecked `[ ]` deliverable rows).
+   * Run `python3 "<plugin_root>/scripts/sdd_egm_concordance_lint.py" --target "{openspec_root}/specs/<subsystem_id>/design.md" --structure` and resolve any concordance error before continuing.
+   * If `.test_lock.json` is sealed, unlock it (`sdd_egm_test_lock.py unlock`), delegate updates strictly for the affected test(s) to `sdd-egm-red-implementer`, verify True Red on the updated test(s), run a delta-scoped `sdd-egm-synthesizer-test-audit` on only the modified test file(s) until `APPROVED`, run `amend_files(<modified_test_files>)`, and re-snapshot `.test_lock.json` (recording the new `LOCK_DIGEST`) before resuming Step 4 Green. *(If the ambiguity occurred in Step 2/3 before locking, re-run Step 2.2 True Red and Step 3 delta Test Audit before Confirmation 1.)*

@@ -149,6 +149,172 @@ class _ValidateAgentFrontmatterTests:
             self.lint.validate_agent_frontmatter(text, agent_file.stem), []
         )
 
+  def _write_openspec_tree(self, base: Path) -> Path:
+    (base / ".git").mkdir()
+    openspec = base / "docs" / "openspec"
+    openspec.mkdir(parents=True)
+    return openspec
+
+  def test_skips_links_inside_fenced_code_blocks(self) -> None:
+    with tempfile.TemporaryDirectory() as raw:
+      openspec = self._write_openspec_tree(Path(raw).resolve())
+      doc = openspec / "notes.md"
+      doc.write_text(
+          "# Notes\n\n```markdown\n[ghost](missing/file.md)\n```\n",
+          encoding="utf-8",
+      )
+      self.assertEqual(self.lint.lint_document(doc), 0)
+
+  def test_prefers_backticked_cut_slug_over_earlier_parenthetical(self) -> None:
+    with tempfile.TemporaryDirectory() as raw:
+      openspec = self._write_openspec_tree(Path(raw).resolve())
+      brief = openspec / "architecture_brief.md"
+      brief.write_text(
+          "# Architecture Brief: Demo\n\n"
+          "## 5. Candidate Subsystem Cuts\n"
+          "### Cut 1 (Core): `my_cut`\n"
+          "* **Target Design:** `docs/openspec/specs/my_cut/design.md`\n"
+          "* **Status:** Proposed\n",
+          encoding="utf-8",
+      )
+      self.assertEqual(self.lint.lint_document(brief, cut_slug="my_cut"), 0)
+      self.assertEqual(self.lint.lint_document(brief, cut_slug="Core"), 1)
+
+  def test_normalized_exempt_planned_path_and_verified_sibling(self) -> None:
+    with tempfile.TemporaryDirectory() as raw:
+      openspec = self._write_openspec_tree(Path(raw).resolve())
+      brief = openspec / "architecture_brief.md"
+      brief_text = (
+          "# Architecture Brief: Demo\n\n## 5. Candidate Subsystem Cuts\n###"
+          " Cut: `url_encoder`\n* **Target Design:**"
+          " [design](docs/openspec/specs/url_encoder/design.md)\n* **Status:**"
+          " Proposed\n"
+      )
+      brief.write_text(
+          brief_text.replace(
+              "(docs/openspec/specs/url_encoder/design.md)",
+              "(./specs/url_encoder/design.md)",
+          )
+          + "\nSee [design](docs/openspec/specs/url_encoder/design.md).\n",
+          encoding="utf-8",
+      )
+      self.assertEqual(self.lint.lint_document(brief), 0)
+
+      cut_dir = openspec / "specs" / "url_encoder"
+      cut_dir.mkdir(parents=True)
+      (cut_dir / "design.md").write_text(
+          "---\nsdd_cut_archetype: module\nsdd_impl_status: VERIFIED\n---\n",
+          encoding="utf-8",
+      )
+      brief.write_text(
+          "# Architecture Brief: Demo\n\n## 5. Candidate Subsystem Cuts\n###"
+          " Cut: `url_encoder`\n* **Target Design:**"
+          " [missing](docs/openspec/specs/url_encoder/missing.md)\n*"
+          " **Status:** Proposed\n",
+          encoding="utf-8",
+      )
+      self.assertEqual(self.lint.lint_document(brief), 1)
+
+  def test_structure_validates_brief_dag_and_cinv(self) -> None:
+    with tempfile.TemporaryDirectory() as raw:
+      openspec = self._write_openspec_tree(Path(raw).resolve())
+      brief = openspec / "architecture_brief.md"
+      valid_brief = (
+          "<!--\n"
+          "sdd_system: demo_sys\n"
+          "sdd_status: HARDENED\n"
+          "-->\n\n"
+          "# Architecture Brief: Demo\n\n"
+          "## 1. Executive Summary\n"
+          "### Core Invariants\n"
+          "* **CINV-1:** Stay safe.\n\n"
+          "## 2. Scope\n\n"
+          "## 3. Technical Architecture\n"
+          "```mermaid\n"
+          "flowchart TD\n"
+          "    cut_a --> cut_b\n"
+          "```\n\n"
+          "## 4. Review Decisions\n\n"
+          "## 5. Candidate Subsystem Cuts\n"
+          "### Cut: `cut_a`\n"
+          "* **Archetype:** `module`\n"
+          "* **Status:** Proposed\n"
+          "* **Depends on:** None\n"
+          "* **Upholds:** CINV-1\n\n"
+          "### Cut: `cut_b`\n"
+          "* **Archetype:** `infra`\n"
+          "* **Status:** Proposed\n"
+          "* **Depends on:** `cut_a`\n"
+          "* **Upholds:** None\n"
+      )
+      brief.write_text(valid_brief, encoding="utf-8")
+      self.assertEqual(self.lint.lint_document(brief, check_structure=True), 0)
+
+      cyclic = valid_brief.replace(
+          "* **Depends on:** None", "* **Depends on:** `cut_b`"
+      ).replace(
+          "    cut_a --> cut_b", "    cut_a --> cut_b\n    cut_b --> cut_a"
+      )
+      brief.write_text(cyclic, encoding="utf-8")
+      self.assertEqual(self.lint.lint_document(brief, check_structure=True), 1)
+
+      brief.write_text(
+          valid_brief.replace("cut_a --> cut_b", "cut_a"), encoding="utf-8"
+      )
+      self.assertEqual(self.lint.lint_document(brief, check_structure=True), 1)
+
+      bad_cinv = valid_brief.replace(
+          "* **Upholds:** CINV-1", "* **Upholds:** CINV-99"
+      )
+      brief.write_text(bad_cinv, encoding="utf-8")
+      self.assertEqual(self.lint.lint_document(brief, check_structure=True), 1)
+
+      bad_arch = valid_brief.replace(
+          "* **Archetype:** `module`", "* **Archetype:** `invalid_type`"
+      )
+      brief.write_text(bad_arch, encoding="utf-8")
+      self.assertEqual(self.lint.lint_document(brief, check_structure=True), 1)
+
+  def test_structure_validates_design_tables_and_frontmatter(self) -> None:
+    with tempfile.TemporaryDirectory() as raw:
+      openspec = self._write_openspec_tree(Path(raw).resolve())
+      cut_dir = openspec / "specs" / "cut_a"
+      cut_dir.mkdir(parents=True)
+      design = cut_dir / "design.md"
+      valid_design = (
+          "---\n"
+          "sdd_cut_archetype: module\n"
+          "sdd_spec_id: SPEC-cut_a\n"
+          "sdd_impl_status: NOT_STARTED\n"
+          "---\n\n"
+          "# Design: Cut A\n\n"
+          "## 4. Implementation Plan & Verification Strategy\n\n"
+          "### Subsection 4.1: Deliverable Status\n"
+          "| Done | Deliverable | Test Tier |\n"
+          "| :--- | :--- | :--- |\n"
+          "| [ ] | `src/a.py` | unit |\n\n"
+          "### Subsection 4.2: Invariant & Requirement Coverage Table\n"
+          "| ID | Primary Verification Tier | Grading Policy |\n"
+          "| :--- | :--- | :--- |\n"
+          "| G-1 | unit | Deterministic Assertion |\n"
+      )
+      design.write_text(valid_design, encoding="utf-8")
+      self.assertEqual(self.lint.lint_document(design, check_structure=True), 0)
+
+      design.write_text(
+          valid_design.replace("| unit |", "| eval |", 1), encoding="utf-8"
+      )
+      self.assertEqual(self.lint.lint_document(design, check_structure=True), 1)
+
+      design.write_text(
+          valid_design.replace(
+              "| [ ] | `src/a.py` | unit |",
+              "| [ ] | `src/a.py` | unit |\n| [ ] | `src/a.py` | unit |",
+          ),
+          encoding="utf-8",
+      )
+      self.assertEqual(self.lint.lint_document(design, check_structure=True), 1)
+
 
 class AntigravityValidateAgentFrontmatterTest(
     _ValidateAgentFrontmatterTests, unittest.TestCase

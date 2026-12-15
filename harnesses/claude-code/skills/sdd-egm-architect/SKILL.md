@@ -123,7 +123,7 @@ Conduct focused, multi-turn 1-by-1 Socratic interviews to align the problem hypo
      - `infra`: Declarative cloud infrastructure and IaC provisioning cuts (Terraform, OpenTofu, CloudFormation), decoupled from application logic.
    * Assign each cut a clean semantic slug (`<cut_slug>`; downstream skills call it `<subsystem_id>`). Slugs MUST be lowercase snake_case (`^[a-z0-9]+(_[a-z0-9]+)*$`); they become `specs/<cut_slug>/` directory names. Do not reuse a directory name that already exists under `{openspec_root}/specs/` unless the cut is that same subsystem.
 2. **Directed Acyclic Graph (DAG)**:
-   * Ensure subsystem dependencies form a acyclic directed graph.
+   * Ensure subsystem dependencies form an acyclic directed graph.
    * Declare cuts in Section 5 in build order, so every `Depends on:` entry names a cut declared above it; this ordering guarantees the graph has no cycles.
    * Construct the Section 3 Mermaid flowchart (`flowchart TD`) illustrating cut nodes and prerequisite edges:
      - Use each cut slug as its Mermaid node ID; node labels are free text.
@@ -201,7 +201,7 @@ Conduct focused, multi-turn 1-by-1 Socratic interviews to align the problem hypo
    * Section 4 only links to the triage log, the file where `/sdd-egm:sdd-egm-architect-review` records triage decisions: in a new brief, write it exactly as shown. When revising an existing brief, carry its Section 4 forward unchanged. Cross-cut invariants belong in Section 1, not Section 4.
    * After publishing, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sdd_egm_triage_log.py" --brief "{openspec_root}/architecture_brief.md"`. It creates `{openspec_root}/architecture_triage_log.md` if it is missing, and moves any decision rows that a brief from an earlier plugin version carried in Section 4 into that file. Never write decision rows into the brief yourself.
    * Verify the published file before handing off:
-     - Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sdd_egm_concordance_lint.py" --target "{openspec_root}/architecture_brief.md"` and fix any reported error; it rejects cut headings it cannot parse.
+     - Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sdd_egm_concordance_lint.py" --target "{openspec_root}/architecture_brief.md" --structure` and fix any reported error; it rejects cut headings it cannot parse and checks frontmatter, Section 3 Mermaid edges, Section 5 dependencies, and `Upholds:` invariants.
      - Re-read the file and confirm that `sdd_system` and `sdd_status: DRAFT` are present in the frontmatter, every cut in Section 5 declares a valid `* **Archetype:**` (`module`, `container_service`, or `infra`), every cut appears as a Mermaid node, every `Depends on:` entry names a cut declared above it, and every `Upholds:` ID exists in Section 1.
 4. **Downstream Handoff**:
    * Conclude the session by outputting the next slash command link to launch the dedicated review swarm:

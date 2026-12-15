@@ -102,6 +102,12 @@ The skill dynamically activates one of 4 operational modes based on developer in
 
 ## Mode 1: Dynamic Workspace Status Inspector & Milestone Router
 
+Discover `{openspec_root}` and resolve `<plugin_root>` (above), then run the deterministic workspace status script to inspect `{openspec_root}` and produce the lifecycle state, 6-column status table, ad-hoc cuts, and recommended next command:
+
+```bash
+python3 "<plugin_root>/scripts/sdd_egm_workspace_status.py" --mode status --docroot "{openspec_root}"
+```
+
 ### 1. SDD Lifecycle Router & Status Resolution
 
 `$sdd-egm-guide` Mode 1 recognizes the SDD lifecycle across roadmap, standalone, and greenfield modes:
@@ -123,7 +129,7 @@ The skill dynamically activates one of 4 operational modes based on developer in
         workspace state as `WORKSPACE_INCONSISTENT`, suppress slash command
         recommendations, and output an actionable diagnostic directing the user
         to fix the misspelled status.
-4.  **4-Tier Brownfield Status Fallback Hierarchy**: When `sdd_status`
+4.  **3-Tier Brownfield Status Fallback Hierarchy**: When `sdd_status`
     frontmatter is absent in `architecture_brief.md`:
     -   **Tier 1 (Deliverables Detected -> HARDENED)**: If
         `{openspec_root}/specs/` contains at least one cut directory with
@@ -198,8 +204,8 @@ Inspect `{openspec_root}/specs/<cut_slug>/` for each row:
 
 1. **Discussion (Column 3)**: `[DONE]` / `[CONSOLIDATED]` if `design.md` exists on disk; `[IN_PROGRESS]` if `.design_draft.md` is active; `[TODO]` otherwise.
 2. **Design (Column 4)** (cascading priority):
-   * `[DONE]` if `design.md` declares `sdd_impl_status: EVAL_PENDING` or `sdd_impl_status: VERIFIED`, `Status: Approved` is declared in `design.md`, or `goldfish_review_report.md` reports `sdd_review_verdict: PASSED`.
-   * `[NEEDS_REVISION]` if `goldfish_review_report.md` reports `sdd_review_verdict: BLOCKED` without `Status: Approved`.
+   * `[DONE]` if `design.md` declares `sdd_impl_status: EVAL_PENDING` or `sdd_impl_status: VERIFIED`, or `goldfish_review_report.md` reports `sdd_review_verdict: PASSED`.
+   * `[NEEDS_REVISION]` if `goldfish_review_report.md` reports `sdd_review_verdict: BLOCKED`.
    * `[PROPOSED]` if `design.md` exists without a review report or approval marker.
    * `[DRAFT]` if `sdd_status: DRAFT` is declared in `design.md` or `.design_draft.md` is active.
    * `[TODO]` if `design.md` is absent.
@@ -224,7 +230,7 @@ Inspect `{openspec_root}/specs/<cut_slug>/` for each row:
     slash command recommendations, format Column 6 as Blocked, output a clinical
     diagnostic identifying the exact cycle or unresolved slugs, and direct the
     engineer to repair `Depends on:` in Section 5 of `architecture_brief.md`.
-* **Terminal Project Completion**: When all declared cuts reach Applied `[DONE]`, display `Complete` in Column 6 across all rows, suppress slash command recommendations, emit a completion banner, and direct the engineer to run the project's full test suite or `$sdd-egm-code-audit` (or `$sdd-egm-guide doctor` for documentation health). If all declared cuts are in `{"VERIFIED", "EVAL_PENDING"}` with one or more `[EVAL_PEND]` rows, render `Complete (eval pending: $sdd-egm-build <subsystem_id>)` in Column 6 for each `[EVAL_PEND]` row and prompt the engineer to run `$sdd-egm-build <subsystem_id>` with live credentials to promote those cuts to `VERIFIED`.
+* **Terminal Project Completion**: When all declared cuts reach Built `[DONE]`, display `Complete` in Column 6 across all rows, suppress slash command recommendations, emit a completion banner, and direct the engineer to run the project's full test suite or `$sdd-egm-code-audit` (or `$sdd-egm-guide doctor` for documentation health). If all declared cuts are in `{"VERIFIED", "EVAL_PENDING"}` with one or more `[EVAL_PEND]` rows, render `Complete (eval pending: $sdd-egm-build <subsystem_id>)` in Column 6 for each `[EVAL_PEND]` row and prompt the engineer to run `$sdd-egm-build <subsystem_id>` with live credentials to promote those cuts to `VERIFIED`.
 
 ---
 
@@ -237,7 +243,7 @@ Inspect `{openspec_root}/specs/<cut_slug>/` for each row:
 1.  Answer the developer's conceptual inquiry using the **Foundational Tenets**
     (Items 1–5 above: Elephant vs. Goldfish 8-skill / 37-subagent partitioning,
     `design.md` as the single contract, 10-lens architecture review,
-    8-Goldfish design review, and hermetic Red-Green TDD with SHA-256 test
+    8-Goldfish design review, and offline Red-Green TDD with SHA-256 test
     locking).
 2. Link to `{openspec_root}/specs/`, `"<plugin_root>/docs/cheatsheet.md"`, `"<plugin_root>/docs/troubleshooting.md"`, and `"<plugin_root>/README.md"` using `/abs/path` Markdown links. The workflow guides are not duplicated inside the plugin folder; for those, refer the developer to the `docs/` folder of https://github.com/google/sdd-egm.
 
@@ -269,21 +275,21 @@ Inspect `{openspec_root}/specs/<cut_slug>/` for each row:
 
 **Execution Steps**:
 
-1.  **Audit Documentation & Lock Integrity**: Inspect `{openspec_root}` (and any
-    `.test_lock.json` in workspace root) and emit a structured report detailing:
+1.  **Audit Documentation & Lock Integrity**: Run `python3 "<plugin_root>/scripts/sdd_egm_workspace_status.py" --mode health --docroot "{openspec_root}"` to inspect `{openspec_root}` (and any `.test_lock.json` in workspace root) and report:
     *   **Docroot Inspected**: Path to `{openspec_root}`.
     *   **Orphaned Directories & Unpromoted Drafts**: Subdirectories under
         `specs/` not declared in `architecture_brief.md` Section 5, plus any
         unpromoted `.architecture_brief_draft.md` or `specs/*/.design_draft.md`
         working drafts.
-    *   **Broken Cross-References**: Itemized broken Markdown relative links or
-        missing referenced spec paths.
+    *   **Broken Cross-References & Structural Checks**: Itemized broken
+        Markdown relative links, missing referenced spec paths, or structure
+        errors from `sdd_egm_concordance_lint.py --structure`.
     *   **Dependency Integrity**: Cyclic dependencies or invalid dependency
         slugs in Section 5.
     *   **Test Lock State**: If `.test_lock.json` exists, treat it as healthy
-        when a cut is at `sdd_status: EVAL_PENDING` (note that it is retained
-        intentionally), and flag it as a stale-lock discrepancy only when no cut
-        is `EVAL_PENDING` (suggesting `sdd_egm_test_lock.py unlock`).
+        when a cut is at `sdd_impl_status: EVAL_PENDING` (note that it is
+        retained intentionally), and flag it as a stale-lock discrepancy only
+        when no cut is `EVAL_PENDING` (suggesting `sdd_egm_test_lock.py unlock`).
     *   **Candidate Remediation Actions**: Concrete, copy-pasteable commands or
         file edits to resolve detected discrepancies.
 2.  **Clean-Pass Banner**: If zero discrepancies are detected (an intentional

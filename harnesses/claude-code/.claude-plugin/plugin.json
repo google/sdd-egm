@@ -1,7 +1,7 @@
 {
   "name": "sdd-egm",
   "displayName": "SDD-EGM Spec-Driven Development",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Elephant-Goldfish Spec-Driven Development (SDD) Plugin for Claude Code",
   "icon": "assets/icon.png",
   "author": {

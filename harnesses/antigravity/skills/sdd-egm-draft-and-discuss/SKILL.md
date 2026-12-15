@@ -45,9 +45,10 @@ engineering tone.
 
 Zero autonomous background execution of `docker build`, `pack`,
 `terraform apply`, or mutating cloud commands is permitted. Stateless,
-side-effect-free inline checks in memory are permitted during discovery, whereas
-creating or leaving production, test, or scratch prototype files on disk outside
-`{openspec_root}/` is prohibited.
+side-effect-free inline checks in memory are permitted during local codebase
+discovery, whereas external CLI/API/runtime probes require explicit engineer
+permission (§1.5) and creating or leaving production, test, or scratch prototype
+files on disk outside `{openspec_root}/` is prohibited.
 
 ---
 
@@ -89,8 +90,8 @@ The orchestrator dynamically resolves its operational branch based on input para
         `container_service` strictly for containerized server/daemon
         entrypoints, without hijacking Turn 1).
     * Conducts discovery in cut isolation.
-    *   Upon final `design.md` promotion, atomically appends the new cut block
-        and corresponding Mermaid DAG node to Section 5 of
+    *   Upon final `design.md` promotion, atomically append the new cut block
+        to Section 5 and corresponding Mermaid DAG node to Section 3 of
         `architecture_brief.md`. Write the block in the `/sdd-egm-architect`
         Section 5 format: a `### Cut:` heading followed by the slug in backticks
         (``### Cut: `<subsystem_id>` ``), then the `* **Label:**` bullets
@@ -159,7 +160,7 @@ Conduct focused, 1-by-1 single-question Socratic interviews to align requirement
     *   For purely deterministic code, CLI scripts, or `infra` cuts with zero
         runtime LLM/agent behavior (or when the engineer explicitly opts out of
         LLM evaluations for the cut), skip evaluation questioning and record
-        `Eval Scope: None (Purely Deterministic Cut — Verified 100% via Hermetic
+        `Eval Scope: None (Purely Deterministic Cut — Verified 100% via Offline
         Unit Tests and Static Linters)` in Section 4.
 
 ### 1.4 External Platform Currency & Superseding Features
@@ -167,6 +168,14 @@ Conduct focused, 1-by-1 single-question Socratic interviews to align requirement
 1. **Current Versions**: Whenever the cut calls external APIs, SDKs, or models, search the provider's official documentation, changelog, and deprecation pages before asking the engineer to confirm the current stable versions to use (model IDs, SDK packages and versions, API versions).
 2. **Superseding Features**: In the same search, look for recently released platform features (e.g. built-in tools, managed services, new API capabilities) that already do part of what the cut plans to build, or would make it simpler.
 3. **Recording**: Raise the findings as one Socratic question with a lead recommendation. Record the agreed versions, each with its source URL, in the External Versions table in Section 2. Record an adopted feature in Section 2 and a rejected one, with its rationale, in the Section 3 Deferred Options table.
+
+### 1.5 External Boundary Probes (Read-Only)
+
+1. **Applicability & Zero-Probe Fast-Path**: Applies only when the cut depends on an external CLI, HTTP/RPC API, managed service, or platform runtime whose real wire schema, exit code, or runtime behavior affects Section 2 contracts. For purely local or offline cuts with zero external CLI/API/runtime boundaries, skip probing completely (zero extra turns, zero `UNVERIFIED_LIVE_ASSUMPTION` tags).
+2. **Permission First & Read-Only Boundary**: Once external boundaries are identified during Phase 1 (never hijacking Turn 1), ask the engineer's permission in one concise Phase 1 turn, proposing at most 1 fast, strictly **read-only** probe per external boundary (exact command and what schema/behavior it checks). Never invoke external CLIs/APIs/services silently before the engineer approves, and never probe mutating or destructive operations (`create`, `update`, `delete`, `post`, `publish`, `apply`) even if requested—restrict probes strictly to read-only inspection (`--help`, `get`, `list`, `status`, `describe`, `GET`).
+3. **Permitted Local Probes**: Run only approved read-only probe(s) without creating prototype or scratch files outside `{openspec_root}/`. Inspect real output quirks (`null` vs `[]`, wrapper envelopes, pagination keys, exit codes) and pin the verified shapes in `design.md` Section 2.
+4. **Credential- or Access-Gated Boundaries**: When a probe requires API keys, tokens, or network/account access unavailable in the workspace, never ask the engineer to paste secrets into chat. Provide a minimal, copy-pasteable read-only probe snippet in chat reading credentials from environment variables (e.g., `$SERVICE_API_KEY`), ask the engineer to run it locally and paste redacted output (or skip), and record the observed shape in `design.md` Section 2. Keep probe snippets strictly in chat—never put probe scripts or sample code into `design.md`.
+5. **Declined or Unreachable Boundaries**: If the engineer declines probing, skips running the snippet, or a probe fails/cannot reach the service (including mutating operations refused under the read-only rule), continue drafting without stalling and explicitly tag every unprobed external wire/runtime assumption in `design.md` Section 2 with `UNVERIFIED_LIVE_ASSUMPTION` (stating what remains unverified).
 
 ---
 
@@ -188,7 +197,7 @@ Drafting proceeds sequentially across 3 stages within `{openspec_root}/specs/<su
 ### Stage 2: Architecture, Interface Schemas & Scope Boundaries
 
 * **Content**:
-  * Section 2: High-Level Architecture, Interface Schemas (for every command or entry point: its invocation, flags, state changes, and exit or error behavior), Data Models, Wire Protocols, System Invariants, and an External Versions table (model IDs, SDK packages, and API versions, each with its source URL). When the cut changes existing code, also state which existing interfaces and callers change and how.
+  * Section 2: High-Level Architecture, Interface Schemas (for every command or entry point: its invocation, flags, state changes, and exit or error behavior), Data Models, Wire Protocols, System Invariants, and an External Versions table (model IDs, SDK packages, and API versions, each with its source URL). Pin verified external probe shapes (§1.5) and tag any unprobed external boundary assumptions as `UNVERIFIED_LIVE_ASSUMPTION`. When the cut changes existing code, also state which existing interfaces and callers change and how.
   * Section 3: Scope Boundaries, Non-Goals, and Deferred Options table.
 * **Stage 2 Approval**: Present Stage 2 sections to the engineer in chat, request explicit approval in plain chat to advance to Stage 3, and await approval before proceeding.
 
@@ -199,8 +208,8 @@ Drafting proceeds sequentially across 3 stages within `{openspec_root}/specs/<su
     * **Subsection 4.1: Deliverable Status**: A table with the columns `Done`, `Deliverable`, `Test Tier` and one row per thing the cut must deliver: each command or entry point, public module, prompt or skill file, config, schema or manifest, and document that Sections 1–3 promise. Name a row by the path Section 2 pins for it; when Section 2 pins no path, use a short name and leave the file to the build. The `Deliverable` cell holds that name only, with no description or scope note (Section 2 says what each deliverable does). Do not add rows for test files or internal helper modules, and do not add a table of target files. Each row holds an unchecked box (`[ ]`) and the tier (`unit`, `linter`, `probe`, or `eval`) that verifies the deliverable, consistent with Subsection 4.2. `/sdd-egm-build` plans its work from this table and checks rows off (`[x]`) as it verifies them, so keep the rows in step with Sections 1–3 and Subsection 4.2 whenever they change.
     * **Subsection 4.2: Invariant & Requirement Coverage Table**: Maps each architectural invariant (`INV-X`) and measurable goal (`G-X`) to its `Primary Verification Tier` (`unit`, `linter`, `probe`, `eval`) and `Grading / Verification Policy` (`Deterministic Assertion`, `Deterministic Tool-Call Check`, `LLM-as-a-Judge`, or `Hybrid (Tool-Call Check + Judge)`).
     * **Subsection 4.3: Verification Plan & Evaluation Harness Architecture**:
-      * `4.3.1 Hermetic Offline Verification Plan`: Commands and scope for unit tests and static linters.
-      * `4.3.2 Behavioral Evaluation Harness Architecture` (or `Eval Scope: None (Purely Deterministic Cut — Verified 100% via Hermetic Unit Tests and Static Linters)`):
+      * `4.3.1 Offline Verification Plan`: Commands and scope for unit tests and static linters.
+      * `4.3.2 Behavioral Evaluation Harness Architecture` (or `Eval Scope: None (Purely Deterministic Cut — Verified 100% via Offline Unit Tests and Static Linters)`):
         1. `Eval Runner & SDK Stack`: Exact CLI/framework command, suite location under `tests/eval/`, and agent/model SDK executing the target project's evaluation suite.
         2. `Tool-Call & Trajectory Interception Mechanism`: Runtime mechanism intercepting and recording tool calls, arguments, and state mutations in the target project.
         3. `LLM Judge Framework & Grading Policy`: SDK/model invoking the judge (or `N/A — Pure Deterministic Checks Only` if zero invariants require a judge), scoring/threshold policy, and the invariant-level boundary between `Deterministic Tool-Call Check` assertions and `LLM-as-a-Judge` semantic grading.
@@ -212,14 +221,15 @@ Drafting proceeds sequentially across 3 stages within `{openspec_root}/specs/<su
 
 Upon receiving explicit human approval for final promotion:
 
-1. **Atomic Promotion**:
+1. **Atomic Promotion & Structural Check**:
    * Promote `{openspec_root}/specs/<subsystem_id>/.design_draft.md` to canonical `{openspec_root}/specs/<subsystem_id>/design.md` on disk.
    * Atomically unlink or rename `.design_draft.md` so that only canonical `design.md` remains on disk.
+   * Run `python3 "<plugin_root>/scripts/sdd_egm_concordance_lint.py" --target "{openspec_root}/specs/<subsystem_id>/design.md" --structure` and resolve any reported error before handing off.
 2. **Roadmap Append Handling**:
-    *   In **Ad-Hoc Roadmap Cut Mode**: Atomically append the new cut block and
-        corresponding Mermaid DAG node to Section 5 of `architecture_brief.md`,
-        in the `/sdd-egm-architect` cut format described under Ad-Hoc Roadmap
-        Cut Mode.
+    *   In **Ad-Hoc Roadmap Cut Mode**: Atomically append the new cut block to
+        Section 5 and the corresponding Mermaid DAG node to Section 3 of
+        `architecture_brief.md`, in the `/sdd-egm-architect` cut format described
+        under Ad-Hoc Roadmap Cut Mode.
     *   In **Roadmap Cut Mode** (already declared) or **Standalone Zero-Brief
         Mode**: Skip modifying `architecture_brief.md` without error.
 3. **Downstream Handoff**:
