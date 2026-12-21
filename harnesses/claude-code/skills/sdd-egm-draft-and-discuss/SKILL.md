@@ -161,8 +161,10 @@ Conduct focused, 1-by-1 single-question Socratic interviews to align requirement
     *   For purely deterministic code, CLI scripts, or `infra` cuts with zero
         runtime LLM/agent behavior (or when the engineer explicitly opts out of
         LLM evaluations for the cut), skip evaluation questioning and record
-        `Eval Scope: None (Purely Deterministic Cut — Verified 100% via Offline
-        Unit Tests and Static Linters)` in Section 4.
+        `Eval Scope: None (Purely Deterministic Cut — No Runtime LLM/Agent
+        Behavior)` in Section 4. For human-facing cuts, still add live user
+        acceptance checks in `4.3.3` (tier `probe` in `4.2`) instead of claiming
+        100% offline unit-test verification.
 
 ### 1.4 External Platform Currency & Superseding Features
 
@@ -207,13 +209,14 @@ Drafting proceeds sequentially across 3 stages within `{openspec_root}/specs/<su
 * **Content**:
   * Structure `Section 4: Implementation Plan & Verification Strategy` into three subsections (explicitly prohibiting file-by-file plans, 1-by-1 `EVAL-XX` scenario matrices, exact judge prompt text, and assertion code snippets in `design.md`; `/sdd-egm:sdd-egm-build` chooses the file layout and the test files, and authors the individual test and evaluation scenarios from these contracts):
     * **Subsection 4.1: Deliverable Status**: A table with the columns `Done`, `Deliverable`, `Test Tier` and one row per thing the cut must deliver: each command or entry point, public module, prompt or skill file, config, schema or manifest, and document that Sections 1–3 promise. Name a row by the path Section 2 pins for it; when Section 2 pins no path, use a short name and leave the file to the build. The `Deliverable` cell holds that name only, with no description or scope note (Section 2 says what each deliverable does). Do not add rows for test files or internal helper modules, and do not add a table of target files. Each row holds an unchecked box (`[ ]`) and the tier (`unit`, `linter`, `probe`, or `eval`) that verifies the deliverable, consistent with Subsection 4.2. `/sdd-egm:sdd-egm-build` plans its work from this table and checks rows off (`[x]`) as it verifies them, so keep the rows in step with Sections 1–3 and Subsection 4.2 whenever they change.
-    * **Subsection 4.2: Invariant & Requirement Coverage Table**: Maps each architectural invariant (`INV-X`) and measurable goal (`G-X`) to its `Primary Verification Tier` (`unit`, `linter`, `probe`, `eval`) and `Grading / Verification Policy` (`Deterministic Assertion`, `Deterministic Tool-Call Check`, `LLM-as-a-Judge`, or `Hybrid (Tool-Call Check + Judge)`).
+    * **Subsection 4.2: Invariant & Requirement Coverage Table**: Maps each architectural invariant (`INV-X`) and measurable goal (`G-X`) to its `Primary Verification Tier` (`unit`, `linter`, `probe`, `eval`) and `Grading / Verification Policy` (`Deterministic Assertion`, `Deterministic Tool-Call Check`, `LLM-as-a-Judge`, `Hybrid (Tool-Call Check + Judge)`, or `Manual / Live Check` for `probe` rows).
     * **Subsection 4.3: Verification Plan & Evaluation Harness Architecture**:
-      * `4.3.1 Offline Verification Plan`: Commands and scope for unit tests and static linters.
-      * `4.3.2 Behavioral Evaluation Harness Architecture` (or `Eval Scope: None (Purely Deterministic Cut — Verified 100% via Offline Unit Tests and Static Linters)`):
+      * `4.3.1 Offline Verification Plan`: Commands and scope for unit tests and static linters (an optional unit-test catalog may live here).
+      * `4.3.2 Behavioral Evaluation Harness Architecture` (or `Eval Scope: None (Purely Deterministic Cut — No Runtime LLM/Agent Behavior)`):
         1. `Eval Runner & SDK Stack`: Exact CLI/framework command, suite location under `tests/eval/`, and agent/model SDK executing the target project's evaluation suite.
         2. `Tool-Call & Trajectory Interception Mechanism`: Runtime mechanism intercepting and recording tool calls, arguments, and state mutations in the target project.
         3. `LLM Judge Framework & Grading Policy`: SDK/model invoking the judge (or `N/A — Pure Deterministic Checks Only` if zero invariants require a judge), scoring/threshold policy, and the invariant-level boundary between `Deterministic Tool-Call Check` assertions and `LLM-as-a-Judge` semantic grading.
+      * `4.3.3 User Acceptance Testing` *(human-facing cuts—chat, UI, prompts/approvals, rendered docs/reports/emails, or operator workflows; omit for purely internal cuts)*: Concrete live or staging checks (tier `probe` in 4.2) covering rendering, readability, human interaction, and real-environment behavior.
 * **Stage 3 Approval**: Present completed Stage 3 draft to the engineer in chat and request final promotion approval in plain chat to promote `.design_draft.md` to canonical `design.md`.
 
 ---

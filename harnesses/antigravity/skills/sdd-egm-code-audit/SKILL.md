@@ -120,7 +120,7 @@ Partition discovered files using the target project's own conventions:
 
 ### Code Critic Swarm Synthesizer
 
-* **Diff Capture** (pending-changes mode only): collect the diff of pending test files that already exist at the base revision (`git diff HEAD -- <test_files>`, `hg diff <test_files>`, or `jj diff <test_files>`) as `TestDiff` (`ModifiedTestFiles`), and collect the diff of modified production files (`git diff HEAD -- <prod_files>`, `hg diff <prod_files>`, or `jj diff <prod_files>`) as `ProductionDiff` (if very long, keep the modified function/hunk context). Omit these in whole-codebase mode.
+* **Diff Capture, Cross-Reference Index & Read/Shard Plan**: In **pending-changes mode**, collect the exact unified diff of pending test files that already exist at the base revision (`git diff HEAD -- <test_files>`, `hg diff --git <test_files>`, or `jj diff --git <test_files>`) as `TestDiff` (`ModifiedTestFiles`), and collect the exact unified diff of modified production files (`git diff HEAD -- <prod_files>`, `hg diff --git <prod_files>`, or `jj diff --git <prod_files>`) as `ProductionDiff` (write large diffs to a scratch file outside the target repository and pass the file path instead of truncating hunks). Set `CutFileOrigin` to `new_in_cut` for `new` files and `brownfield` for `modified` files. When there is at least one `modified` production file and a scratch directory outside the repository is available, write the production diff to `<scratch>/pending.diff` and run `python3 "<plugin_root>/scripts/sdd_egm_diff_index.py"` (resolving `<plugin_root>` as below) with `--repo-root "<repo_root>" --prod-file <rel> [...] --test-file <rel> [...] --target-file <pending_prod_rel> [...] [--new-file <new_rel> ...] --diff-file "<scratch>/pending.diff" --iteration 2 [--design-file "<design_path>"] --out-index "<scratch>/diff_index.md" --out-symbols "<scratch>/symbol_directory.md" --out-plan "<scratch>/read_plan.json"` (omit `--require-clean-audit` on standalone `--diff` so brownfield files stay `delta` unless diff overhead meets or exceeds file size; use `--diff-map <rel>=<diff_path>` when passing per-file diffs; include unchanged sibling production files under `target_path` when within the Section 2 Size Guard so `[unchanged]` callers and sibling helpers are indexed), then pass `DiffCrossRef`, `SymbolDirectory`, `ReadMode` (`read_mode`), `AttachDiff` (`attach_diff`), and `ShardPlan` (`shard_plan`, only when `sharded` is `true`). In **whole-codebase mode**, omit `ProductionDiff`, `TestDiff`, `DiffCrossRef`, `SymbolDirectory`, and `CutFileOrigin`, and when a scratch directory is available run `sdd_egm_diff_index.py --repo-root "<repo_root>" --target-file <prod_rel> [...] --iteration 1 [--design-file "<design_path>"] --out-plan "<scratch>/read_plan.json"` to pass `ReadMode` and (when `sharded` is `true`) `ShardPlan`. (Omit index/plan keys if the script cannot be run.)
 * Executed when either `TargetProductionFiles` or `ModifiedTestFiles` is non-empty. Otherwise stop and report that the target holds no code to audit (suggest `/sdd-egm-test-audit` when it holds tests).
 * Dispatches `sdd_egm_synthesizer_code_critic` via `invoke_subagent` (`Model: "inherit"`) passing only objective artifacts (diff, file paths, optional `ContextDocuments`, and `RepoRulesFiles`/`DefaultRules`—never forward self-justifications or author claims into critic prompts) with payload:
 
@@ -129,9 +129,15 @@ Partition discovered files using the target project's own conventions:
       "TargetProductionFiles": ["<discovered_source_file_path>", "..."],
       "TargetTestFiles": ["<discovered_test_file_path>", "..."],
       "ModifiedTestFiles": ["<pending_test_file_path>", "..."],
-      "ProductionDiff": "<diff text>",
-      "TestDiff": "<diff text>",
+      "ProductionDiff": "<exact unified diff text or scratch file path>",
+      "TestDiff": "<exact unified diff text or scratch file path>",
+      "DiffCrossRef": "<optional_scratch_diff_index_path>",
+      "SymbolDirectory": "<optional_scratch_symbol_directory_path>",
       "FileStatus": {"<target_file_path>": "new | modified | unchanged"},
+      "CutFileOrigin": {"<target_file_path>": "new_in_cut | brownfield"},
+      "ReadMode": {"<target_file_path>": "full | delta"},
+      "AttachDiff": {"<target_file_path>": true},
+      "ShardPlan": [{"id": "shard-1", "files": ["<target_file_path>"]}],
       "TargetArtifact": "sdd_egm_code_critic_report.md",
       "ContextDocuments": ["<optional_design_context_path>"],
       "RepoRulesFiles": ["<optional_repo_rules_file_path>"],
@@ -167,7 +173,7 @@ where no conversation artifact folder exists:
 * **Sub-Report**: [sdd_egm_code_critic_report.md](file://<ReportPath>)
 
 ## 1. Scope & Executive Summary
-* **Files Audited**: Audited production files, plus modified test files in pending-changes mode. Test and eval quality is not covered (`/sdd-egm-test-audit`).
+* **Files Audited**: Audited production files, plus modified test files in pending-changes mode (note any `CompactedAgents` or `UnknownCompactionAgents` if non-empty). Test and eval quality is not covered (`/sdd-egm-test-audit`).
 * **Key Findings & Contract Gaps**: Contrast documented/interface promises against actual behavior (`CODE-001`), plus verified strengths in the code.
 * **Audit Focus Resolution** *(include when `AuditFocus` was provided)*: Direct answer to the `AuditFocus` question with code evidence.
 * **Open Questions & Unverified Assumptions**: Any unverified product intent (when no design exists), external schema contracts, or runtime/IAM perimeters affecting finding validity or fixes (`CODE-XXX`).
