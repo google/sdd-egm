@@ -14,7 +14,6 @@
 # limitations under the License.
 name: sdd_egm_synthesizer_test_audit
 description: 'Test Audit Swarm Synthesizer: Dispatches specialist test audit swarm, enforces zero-test guardrails, deduplicates findings, and compiles test audit report.'
-model: inherit
 mainAgent: false
 subagent: true
 hidden: true
@@ -123,6 +122,8 @@ Coordinate the active specialist auditors concurrently in Wave 1 (W = 4), launch
    * If `eval_tests` is empty (and no `eval`-tier deliverable is declared in `DesignFile`): Prune from dispatch; record `🟢 FAST_PASS: No eval files to audit`.
    * Else if `active_eval_tests` is empty (every file in `eval_tests` exists on disk in `TargetTestFiles` with `FileStatus: "unchanged"`): **Prune `sdd_egm_code_auditor_eval_rigor` from dispatch** (zero `invoke_subagent` calls to `eval_rigor`) and record `🟢 FAST_PASS (Carryover): Unchanged eval suite(s) (<eval_tests>) carried forward from prior pass` in `test_audit_report.md` (never flag them as `UNVERIFIED`, `NO_EVAL_FILES_GENERATED`, or Blocker).
    * Else: Dispatch with `TargetTestFiles: active_eval_tests` (omit `DesignFile` if absent).
+
+* **Reviewer Model Selection (required on every `invoke_subagent` call, including redispatches)**: Pass `Model: "inherit"` for `sdd_egm_code_auditor_test_rigor`, `sdd_egm_code_auditor_test_fidelity`, `sdd_egm_code_auditor_eval_rigor`; pass `Model: "flash"` for `sdd_egm_code_auditor_test_maintainability`.
 
 ## 4. Reactive Fan-In Barrier & Subagent Lifecycle Management
 

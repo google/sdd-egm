@@ -14,7 +14,6 @@
 # limitations under the License.
 name: sdd_egm_synthesizer_code_critic
 description: 'Code Critic Swarm Synthesizer: Coordinates 7-lens code critic swarm via reactive slot reclamation, deduplicates findings, and compiles code audit report.'
-model: inherit
 mainAgent: false
 subagent: true
 hidden: true
@@ -70,6 +69,8 @@ Launch the 4 Wave 1 priority critics together in one turn (Core Rule 1) with zer
 
 Initialize the FIFO backlog queue:
 `[sdd_egm_code_auditor_agentic_security, sdd_egm_code_auditor_prompt_governance, sdd_egm_code_auditor_contract_readability]`
+
+* **Reviewer Model Selection (required on every `invoke_subagent` call, including redispatches)**: Pass `Model: "inherit"` for `sdd_egm_code_auditor_authenticity`, `sdd_egm_code_auditor_security`, `sdd_egm_code_auditor_general`, `sdd_egm_code_auditor_agentic_security`; pass `Model: "flash"` for `sdd_egm_code_auditor_runtime_resilience`, `sdd_egm_code_auditor_prompt_governance`, `sdd_egm_code_auditor_contract_readability`.
 
 Route `TargetProductionFiles` by file type and apply upstream pre-dispatch pruning before dispatch:
 * Strip closed SDD review and audit artifacts (`*goldfish_review_report.md`, `*review_triage_log.md`, `*test_audit_report.md`, `*code_critic_report.md`, `*sdd_egm_*_report.md`, `architecture_brief.md`, `architecture_triage_log.md`) from `ContextDocuments` (`Design` already carries settled decisions). Append any markdown or plain-text documentation files stripped from a critic's routed `TargetProductionFiles` (such as `SKILL.md`, `README.md`, `agents/*.md`, or guides) into its `ContextDocuments` and pass `ContextDocuments` to `sdd_egm_code_auditor_authenticity`, `sdd_egm_code_auditor_security`, `sdd_egm_code_auditor_runtime_resilience`, and `sdd_egm_code_auditor_general` as optional read-only contract references so code behavior can be cross-checked against documented claims without linting prose as code.

@@ -14,7 +14,6 @@
 # limitations under the License.
 name: sdd_egm_code_auditor_test_rigor
 description: 'Code Auditor Goldfish: Coverage, Boundaries & Assertion Strength Lens. Audits scenario coverage, boundary limits, negative failure paths, and mutation sensitivity.'
-model: inherit
 mainAgent: false
 subagent: true
 hidden: true

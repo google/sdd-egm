@@ -182,6 +182,18 @@ class _PluginIntegrityTests:
         self.assertTrue(
             scalars.get("description"), f"Empty description in {path.name}"
         )
+        if self.HARNESS == "claude-code":
+          self.assertIn(
+              scalars.get("model"),
+              {"inherit", "sonnet"},
+              f"Expected model: inherit or sonnet in {path.name}",
+          )
+        else:
+          self.assertNotIn(
+              "model",
+              scalars,
+              f"{self.HARNESS}/{path.name} sets frontmatter model:",
+          )
         unknown = set(tools) - allowed
         self.assertEqual(
             unknown, set(), f"Unknown tools {unknown} in {path.name}"

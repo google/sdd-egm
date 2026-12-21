@@ -14,7 +14,6 @@
 # limitations under the License.
 name: sdd_egm_code_auditor_test_fidelity
 description: 'Code Auditor Goldfish: Seams, Test Doubles, Isolation & Contract Fidelity Lens. Audits SUT execution grounding, fake/stub/mock accuracy, cross-test isolation, and change-detector expectations.'
-model: inherit
 mainAgent: false
 subagent: true
 hidden: true

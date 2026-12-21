@@ -14,7 +14,6 @@
 # limitations under the License.
 name: sdd_egm_synthesizer_architect
 description: 'Architecture Swarm Synthesizer: Coordinates 10-lens architecture review swarm via sliding window pool (W = 4), deduplicates findings, and compiles goldfish_architect_report.md.'
-model: inherit
 mainAgent: false
 subagent: true
 hidden: true
@@ -59,6 +58,8 @@ You coordinate review across all N = 10 canonical architecture lenses:
 8. `sdd_egm_gb_security`
 9. `sdd_egm_gb_infrastructure`
 10. `sdd_egm_gb_agentic_safety`
+
+* **Reviewer Model Selection (required on every `invoke_subagent` call, including redispatches)**: Pass `Model: "inherit"` for `sdd_egm_gb_algorithm`, `sdd_egm_gb_subsystem_dag`; pass `Model: "flash"` for `sdd_egm_gb_yagni`, `sdd_egm_gb_economics`, `sdd_egm_gb_migration`, `sdd_egm_gb_sre`, `sdd_egm_gb_packaging`, `sdd_egm_gb_security`, `sdd_egm_gb_infrastructure`, `sdd_egm_gb_agentic_safety`.
 
 Maintain a continuous sliding-window pool of capacity W = 4 (`0 <= C_active <= 4`):
 * Launch Wave 1 (the first 4 lenses, W = 4) together in one turn (Core Rule 1).

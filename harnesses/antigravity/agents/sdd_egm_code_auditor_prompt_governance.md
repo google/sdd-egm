@@ -14,7 +14,6 @@
 # limitations under the License.
 name: sdd_egm_code_auditor_prompt_governance
 description: 'Code Auditor Goldfish: Prompt Governance & Tool Scoping Lens. Finds prompts in any markdown, text, config, or code file and audits them for unmasked credentials, over-broad tools and goals, token waste, and outdated models or AI APIs.'
-model: flash
 mainAgent: false
 subagent: true
 hidden: true

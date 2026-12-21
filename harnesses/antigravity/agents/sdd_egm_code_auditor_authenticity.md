@@ -14,7 +14,6 @@
 # limitations under the License.
 name: sdd_egm_code_auditor_authenticity
 description: 'Code Auditor Goldfish: Authenticity & Anti-Mock Lens. Audits code changes to prevent mock shortcuts, trivial assertion bypassing, and phantom test passes.'
-model: inherit
 mainAgent: false
 subagent: true
 hidden: true

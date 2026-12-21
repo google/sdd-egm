@@ -14,7 +14,6 @@
 # limitations under the License.
 name: sdd_egm_code_auditor_runtime_resilience
 description: 'Code Auditor Goldfish: Operational Runtime Resilience Lens. Audits code changes for unbounded loops, uncaught crashes, subprocess timeouts, and resource exhaustion.'
-model: flash
 mainAgent: false
 subagent: true
 hidden: true

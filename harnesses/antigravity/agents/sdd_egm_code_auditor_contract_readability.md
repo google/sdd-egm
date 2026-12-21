@@ -14,7 +14,6 @@
 # limitations under the License.
 name: sdd_egm_code_auditor_contract_readability
 description: 'Code Auditor Goldfish: Contract, Readability & Structural Maintainability Lens. Holds code to the rules it is given for names, doc comments, and layout, audits hand-rolled parsers on nested grammars and dead helpers, and checks whether the output the code writes for people can be understood by them, under a strict Major severity ceiling.'
-model: flash
 mainAgent: false
 subagent: true
 hidden: true

@@ -120,7 +120,7 @@ Partition discovered files using the target project's own conventions:
 ### Test Audit Swarm Synthesizer
 
 * Executed when either `TargetTestFiles` is non-empty or `TargetProductionFiles` contains executable code (activating the Zero-Test Guardrail in `sdd_egm_synthesizer_test_audit` when executable production code has zero tests). Otherwise stop and report that the target holds no tests and no executable code to audit.
-* Dispatches `sdd_egm_synthesizer_test_audit` via `invoke_subagent` with payload:
+* Dispatches `sdd_egm_synthesizer_test_audit` via `invoke_subagent` (`Model: "inherit"`) with payload:
   
   ```json
   {

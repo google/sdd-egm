@@ -14,7 +14,6 @@
 # limitations under the License.
 name: sdd_egm_code_auditor_security
 description: 'Code Auditor Goldfish: Defensive Security Posture Lens. Audits target production code for shell injection, path traversal, unsafe deserialization, plaintext production secrets, and outdated or vulnerable dependency versions.'
-model: inherit
 mainAgent: false
 subagent: true
 hidden: true

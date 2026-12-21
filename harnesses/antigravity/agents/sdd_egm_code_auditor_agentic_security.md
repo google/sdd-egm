@@ -14,7 +14,6 @@
 # limitations under the License.
 name: sdd_egm_code_auditor_agentic_security
 description: 'Code Auditor Goldfish: Agentic & Skill Execution Security Lens. Audits skill definitions, agent manifests, prompt templates, and companion scripts for in-context command/query injection, indirect prompt injection, cross-agent state poisoning, self-policing guardrails, and prompt-to-script misalignment.'
-model: inherit
 mainAgent: false
 subagent: true
 hidden: true

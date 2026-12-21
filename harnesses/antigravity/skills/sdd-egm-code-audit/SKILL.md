@@ -122,7 +122,7 @@ Partition discovered files using the target project's own conventions:
 
 * **Diff Capture** (pending-changes mode only): collect the diff of pending test files that already exist at the base revision (`git diff HEAD -- <test_files>`, `hg diff <test_files>`, or `jj diff <test_files>`) as `TestDiff` (`ModifiedTestFiles`), and collect the diff of modified production files (`git diff HEAD -- <prod_files>`, `hg diff <prod_files>`, or `jj diff <prod_files>`) as `ProductionDiff` (if very long, keep the modified function/hunk context). Omit these in whole-codebase mode.
 * Executed when either `TargetProductionFiles` or `ModifiedTestFiles` is non-empty. Otherwise stop and report that the target holds no code to audit (suggest `/sdd-egm-test-audit` when it holds tests).
-* Dispatches `sdd_egm_synthesizer_code_critic` via `invoke_subagent` passing only objective artifacts (diff, file paths, optional `ContextDocuments`, and `RepoRulesFiles`/`DefaultRules`—never forward self-justifications or author claims into critic prompts) with payload:
+* Dispatches `sdd_egm_synthesizer_code_critic` via `invoke_subagent` (`Model: "inherit"`) passing only objective artifacts (diff, file paths, optional `ContextDocuments`, and `RepoRulesFiles`/`DefaultRules`—never forward self-justifications or author claims into critic prompts) with payload:
 
     ```json
     {

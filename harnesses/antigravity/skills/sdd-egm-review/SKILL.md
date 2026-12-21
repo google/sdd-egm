@@ -94,7 +94,7 @@ Challenge assumptions, surface edge cases and trade-offs before agreeing, and le
    * On Iteration N >= 2, also run `python3 "<plugin_root>/scripts/sdd_egm_triage_log.py" --review-report "<TargetArtifact>"`. It writes `review_triage_log.md` next to the report (`<plan_stem>_review_triage_log.md` in Arbitrary Plan Mode): one row for every finding that already has a decision. When that file exists afterwards, add its path to `ContextDocuments`, so that the reviewers see the earlier decisions of this review and do not re-argue them.
 
 2. **Invoke Review Synthesizer**:
-   * Launch `sdd_egm_synthesizer_review` (workspace `inherit`) passing the canonical `ReviewDispatchPayload` JSON as its prompt:
+   * Launch `sdd_egm_synthesizer_review` (workspace `inherit`, `Model: "inherit"`) passing the canonical `ReviewDispatchPayload` JSON as its prompt:
      ```json
      {
        "TargetFile": "<resolved_target_file>",
@@ -136,7 +136,7 @@ Challenge assumptions, surface edge cases and trade-offs before agreeing, and le
        - Table 3 (Relitigations) mapped to `REJECTED`
        - Table 4 (Minor Formatting) mapped to `ACCEPTED`
      - Table 1 (Macro Architecture) and all 🔴 Blocker findings are presented for explicit human review and disposition.
-     - Dispatches a batch `DesignRemediationTask` with `action: "MUTATE"` containing all staged decision records to `sdd_egm_remediator_design` (workspace `inherit`).
+     - Dispatches a batch `DesignRemediationTask` with `action: "MUTATE"` containing all staged decision records to `sdd_egm_remediator_design` (workspace `inherit`, `Model` per Stage 4.3).
    * **Option 2: Focused Walkthrough (Recommended)**:
      - Interactive turn-by-turn resolution stepping through Table 1, 🔴 Blockers, and 🟡 Majors with orchestrator skepticism stress-tests.
      - Executes the **Pipelined Walkthrough** (defined in Stage 4.3: dispatch Finding k to `sdd_egm_remediator_design` in the background and render Finding k+1 in the same turn without waiting).
@@ -168,7 +168,7 @@ Challenge assumptions, surface edge cases and trade-offs before agreeing, and le
    * Triage state is maintained directly between `goldfish_review_report.md` on disk and in-memory `DesignDecisionRecord` payloads dispatched to `sdd_egm_remediator_design`.
 
 3. **Delegation to `sdd_egm_remediator_design` & Pipelined Execution**:
-   * Launch `sdd_egm_remediator_design` once (workspace `inherit`) with the first `DesignRemediationTask` as its prompt, and send subsequent `DesignRemediationTask` envelopes over `send_message` with `action: "MUTATE"` and `decisions: [...]`.
+   * Launch a fresh `sdd_egm_remediator_design` once per review iteration (workspace `inherit`, `Model: "flash"`) with that iteration's first `DesignRemediationTask` as its prompt, and send subsequent `DesignRemediationTask` envelopes in the same iteration over `send_message` with `action: "MUTATE"` and `decisions: [...]`. Never reuse a remediator from an earlier review iteration after `FINALIZE`.
    * **Mandatory Remediator Delegation (Pre-Registered Hidden Subagent)**: In OpenSpec Cut Mode, `sdd_egm_remediator_design` is a pre-registered hidden plugin subagent—invoke it directly via `invoke_subagent` without reading `agents/sdd_egm_remediator_design.md`, never assume it is unregistered because it is omitted from the default subagent list, never re-declare it via `define_subagent`, and NEVER bypass delegation to edit `design.md` or `goldfish_review_report.md` directly.
    * `sdd_egm_remediator_design` executes fresh disk re-reads of `goldfish_review_report.md`, updates triage columns (`Disposition`, `Resolution / Invariant`), updates `design.md` with targeted line edits, reconciles cross-section ripples live on disk, and emits `TurnAcknowledgment`.
    * **Single In-Flight Remediation (`N_in_flight <= 1`)**:

@@ -14,7 +14,6 @@
 # limitations under the License.
 name: sdd_egm_code_auditor_general
 description: 'Code Auditor Goldfish: General Defect Lens. Reads target code as a whole and reports concrete behavior defects without a narrow checklist.'
-model: inherit
 mainAgent: false
 subagent: true
 hidden: true
