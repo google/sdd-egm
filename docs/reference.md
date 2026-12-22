@@ -129,7 +129,7 @@ Design review blocks a design that lacks either part, and a review fix that adds
 
 Goldfish subagents run in isolated conversations with read-only access to the written artifacts or code—never the drafting chat. Synthesizers deduplicate overlapping objections without majority voting (a valid blocker spotted by even 1 goldfish is preserved).
 
-* **Model column**: `inherit` agents run on the model of your session. *Lighter* agents run on a smaller, faster model where the harness specifies per-agent models (`flash` in the Antigravity plugin and `sonnet` in the Claude Code plugin; in the Codex plugin, subagents inherit the session model by default unless overridden under `[agents]` in `~/.codex/config.toml`).
+* **Model column**: `inherit` agents run on the model of your session (`Gemini Neon (XHigh)` in the Antigravity plugin when listed in `invoke_subagent`'s `Model` enum, falling back to `inherit`). *Lighter* agents run on a smaller, faster model where the harness specifies per-agent models (`Gemini Helium (High)` in the Antigravity plugin when listed, falling back to `flash`; `sonnet` in the Claude Code plugin; in the Codex plugin, subagents inherit the session model by default unless overridden under `[agents]` in `~/.codex/config.toml`).
 * **Agent IDs**: Each ID is the agent's file name in the plugin's `agents/` folder, without the `.md` suffix (`agents/sdd_egm_gb_yagni.md`). The Antigravity and Codex plugins give the agent the same name. The Claude Code plugin writes the name with hyphens (`sdd-egm-gb-yagni`).
 
 ### 2.1 Architecture Review Swarm (`10` Goldfish — `/sdd-egm-architect-review`)
@@ -199,7 +199,7 @@ Orchestrated by `sdd_egm_synthesizer_code_critic` after tests pass:
 
 ## 3. Subagent Topology (`37` Subagents)
 
-Each plugin packages **8 user-facing skills** and **37 subagents** (**19 on the model of your session** for deep reasoning and **18 on a lighter model** on Antigravity and Claude Code, or the session/configured `[agents]` model on Codex):
+Each plugin packages **8 user-facing skills** and **37 subagents** (on Antigravity, callers pass `Gemini Neon (XHigh)` for 15 heavy reviewers and implementers, `Gemini Helium (XHigh)` for the 4 synthesizers—when `Gemini Neon (XHigh)` is also listed—and 2 remediators, and `Gemini Helium (High)` for 16 lighter reviewers and auditors, falling back to `inherit` for 19 agents and `flash` for 18 agents when named Gemini models are unlisted; Claude Code uses 19 `inherit` and 18 `sonnet` agents; Codex uses the session or configured `[agents]` model):
 
 | Role Category | Count | Subagent IDs |
 | :--- | :--- | :--- |

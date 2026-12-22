@@ -112,6 +112,10 @@ _BANNED_TOKEN_REGEXES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         "removed build track ref",
         re.compile(r"\b(?:module|container-service)\.md\b"),
     ),
+    (
+        "internal Gemini Next model",
+        re.compile(r"\bGemini (?:Pro|Flash) Next\b", re.IGNORECASE),
+    ),
 )
 
 
@@ -327,6 +331,50 @@ class RootDocsIntegrityTest(unittest.TestCase):
 
 class AntigravityIntegrityTest(_PluginIntegrityTests, unittest.TestCase):
   HARNESS = "antigravity"
+
+  def test_caller_model_selection_uses_external_gemini_pins(self) -> None:
+    synthesizers = (
+        "sdd_egm_synthesizer_architect.md",
+        "sdd_egm_synthesizer_review.md",
+        "sdd_egm_synthesizer_test_audit.md",
+        "sdd_egm_synthesizer_code_critic.md",
+    )
+    for name in synthesizers:
+      text = (self.plugin_root / "agents" / name).read_text(encoding="utf-8")
+      with self.subTest(synthesizer=name):
+        self.assertIn('Model: "Gemini Neon (XHigh)"', text)
+        self.assertIn('Model: "Gemini Helium (High)"', text)
+        self.assertIn('"inherit"', text)
+        self.assertIn('"flash"', text)
+
+    synth_skills = (
+        "sdd-egm-architect-review",
+        "sdd-egm-review",
+        "sdd-egm-build",
+        "sdd-egm-test-audit",
+        "sdd-egm-code-audit",
+    )
+    for skill in synth_skills:
+      text = (
+          self.plugin_root / "skills" / skill / "SKILL.md"
+      ).read_text(encoding="utf-8")
+      with self.subTest(skill=skill):
+        self.assertIn('Model: "Gemini Helium (XHigh)"', text)
+        self.assertIn('"Gemini Neon (XHigh)"', text)
+        self.assertIn('"inherit"', text)
+
+    for skill in ("sdd-egm-architect-review", "sdd-egm-review"):
+      text = (
+          self.plugin_root / "skills" / skill / "SKILL.md"
+      ).read_text(encoding="utf-8")
+      with self.subTest(remediator_skill=skill):
+        self.assertIn('"flash"', text)
+        self.assertNotIn('Model: "flash"', text)
+
+    build_text = (
+        self.plugin_root / "skills" / "sdd-egm-build" / "SKILL.md"
+    ).read_text(encoding="utf-8")
+    self.assertIn('Model: "Gemini Neon (XHigh)"', build_text)
 
 
 class ClaudeCodeIntegrityTest(_PluginIntegrityTests, unittest.TestCase):

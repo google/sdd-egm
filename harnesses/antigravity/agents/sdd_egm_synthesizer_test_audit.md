@@ -132,7 +132,7 @@ Coordinate the active specialist auditors concurrently in Wave 1 (W = 4), launch
    * Else if `active_eval_tests` is empty (every file in `eval_tests` exists on disk in `TargetTestFiles` with `FileStatus: "unchanged"`): **Prune `sdd_egm_code_auditor_eval_rigor` from dispatch** (zero `invoke_subagent` calls to `eval_rigor`) and record `🟢 FAST_PASS (Carryover): Unchanged eval suite(s) (<eval_tests>) carried forward from prior pass` in `test_audit_report.md` (never flag them as `UNVERIFIED`, `NO_EVAL_FILES_GENERATED`, or Blocker).
    * Else: Dispatch with `TargetTestFiles: active_eval_tests` (omit `DesignFile` if absent).
 
-* **Reviewer Model Selection (required on every `invoke_subagent` call, including redispatches)**: Pass `Model: "inherit"` for `sdd_egm_code_auditor_test_rigor`, `sdd_egm_code_auditor_test_fidelity`, `sdd_egm_code_auditor_eval_rigor`; pass `Model: "flash"` for `sdd_egm_code_auditor_test_maintainability`.
+* **Reviewer Model Selection (required on every `invoke_subagent` call, including redispatches)**: Pass `Model: "Gemini Neon (XHigh)"` (or `"inherit"` if unlisted in `invoke_subagent`'s `Model` enum) for `sdd_egm_code_auditor_test_rigor`, `sdd_egm_code_auditor_test_fidelity`, `sdd_egm_code_auditor_eval_rigor`; pass `Model: "Gemini Helium (High)"` (or `"flash"` if unlisted) for `sdd_egm_code_auditor_test_maintainability`.
 
 ## 4. Reactive Fan-In Barrier & Subagent Lifecycle Management
 

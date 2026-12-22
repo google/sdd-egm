@@ -83,7 +83,7 @@ Challenge assumptions, surface edge cases and trade-offs before agreeing, and le
 ### Stage 2: Unconditional 10-Lens Review Swarm Dispatch
 
 1. **Unconditional Full Swarm Dispatch**:
-   * Launch `sdd_egm_synthesizer_architect` in the background (workspace `inherit`, `Model: "inherit"`) with a prompt passing `TargetFile`, `TargetArtifact`, `TriageLog`, and `InitialFindingIdSeed`.
+   * Launch `sdd_egm_synthesizer_architect` in the background (workspace `inherit`, `Model: "Gemini Helium (XHigh)"` when both `"Gemini Helium (XHigh)"` and `"Gemini Neon (XHigh)"` are listed in `invoke_subagent`'s `Model` enum, else `"inherit"`) with a prompt passing `TargetFile`, `TargetArtifact`, `TriageLog`, and `InitialFindingIdSeed`.
    * The synthesizer coordinates the 10 canonical Goldfish review lenses unconditionally.
    * Resuming partial review states or skipping lenses without explicit human re-run intent is prohibited.
 2. **Synthesizer Report Emission (Append-Only Multi-Iteration Persistence)**:
@@ -137,7 +137,7 @@ Challenge assumptions, surface edge cases and trade-offs before agreeing, and le
 ### Stage 4: Pipelined Single-Writer Progressive Remediation Delegation
 
 1. **Remediator Launch & Streaming `ArchitectureRemediationTask` Dispatch**:
-   * Launch `sdd_egm_remediator_architect` **once** (workspace `inherit`, `Model: "flash"`) when the first triage decision (or Option 1 batch) is confirmed, passing the `ArchitectureRemediationTask` JSON with `action: "MUTATE"` as its prompt, and send every subsequent `ArchitectureRemediationTask` envelope over `send_message` with `action: "MUTATE"` and `triage_decisions: [...]`.
+   * Launch `sdd_egm_remediator_architect` **once** (workspace `inherit`, `Model: "Gemini Helium (XHigh)"` when listed in `invoke_subagent`'s `Model` enum, else `"flash"`) when the first triage decision (or Option 1 batch) is confirmed, passing the `ArchitectureRemediationTask` JSON with `action: "MUTATE"` as its prompt, and send every subsequent `ArchitectureRemediationTask` envelope over `send_message` with `action: "MUTATE"` and `triage_decisions: [...]`.
    * **Mandatory Remediator Delegation (Pre-Registered Hidden Subagent)**: `sdd_egm_remediator_architect` is a pre-registered hidden plugin subagent—invoke it directly via `invoke_subagent` without reading `agents/sdd_egm_remediator_architect.md`, never assume it is unregistered because it is omitted from the default subagent list, never re-declare it via `define_subagent`, and NEVER bypass delegation to edit `architecture_brief.md`, `architecture_triage_log.md`, or `goldfish_architect_report.md` directly.
    * Dispatch payload contains:
      - `target_document`: `{openspec_root}/architecture_brief.md`

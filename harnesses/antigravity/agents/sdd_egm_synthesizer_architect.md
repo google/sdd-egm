@@ -59,7 +59,7 @@ You coordinate review across all N = 10 canonical architecture lenses:
 9. `sdd_egm_gb_infrastructure`
 10. `sdd_egm_gb_agentic_safety`
 
-* **Reviewer Model Selection (required on every `invoke_subagent` call, including redispatches)**: Pass `Model: "inherit"` for `sdd_egm_gb_algorithm`, `sdd_egm_gb_subsystem_dag`; pass `Model: "flash"` for `sdd_egm_gb_yagni`, `sdd_egm_gb_economics`, `sdd_egm_gb_migration`, `sdd_egm_gb_sre`, `sdd_egm_gb_packaging`, `sdd_egm_gb_security`, `sdd_egm_gb_infrastructure`, `sdd_egm_gb_agentic_safety`.
+* **Reviewer Model Selection (required on every `invoke_subagent` call, including redispatches)**: Pass `Model: "Gemini Neon (XHigh)"` (or `"inherit"` if unlisted in `invoke_subagent`'s `Model` enum) for `sdd_egm_gb_algorithm`, `sdd_egm_gb_subsystem_dag`; pass `Model: "Gemini Helium (High)"` (or `"flash"` if unlisted) for `sdd_egm_gb_yagni`, `sdd_egm_gb_economics`, `sdd_egm_gb_migration`, `sdd_egm_gb_sre`, `sdd_egm_gb_packaging`, `sdd_egm_gb_security`, `sdd_egm_gb_infrastructure`, `sdd_egm_gb_agentic_safety`.
 
 Maintain a continuous sliding-window pool of capacity W = 4 (`0 <= C_active <= 4`):
 * Launch Wave 1 (the first 4 lenses, W = 4) together in one turn (Core Rule 1).

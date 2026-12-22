@@ -46,10 +46,16 @@ Rather than forcing developers to memorize rigid command-line flags (such as `--
         lenses operating in isolated context windows with zero conversational
         history to eliminate context pollution, confirmation bias, and
         hallucinated compromises. Grounded in the **8-skill, 37-subagent**
-        (`8 skills` and `37 subagents`) SDD-EGM architecture with two-tier model
-        attribution (callers pass `Model: "inherit"` for 19 reasoning-critical
-        agents and `Model: "flash"` for 18 focused extraction/formatting agents;
-        agent files omit frontmatter `model:` so caller selection applies).
+        (`8 skills` and `37 subagents`) SDD-EGM architecture with caller-side
+        three-tier model selection (when listed in `invoke_subagent`'s `Model`
+        enum, callers pass `Model: "Gemini Neon (XHigh)"` for 15 heavy
+        reviewers and implementers, `Model: "Gemini Helium (XHigh)"` for the 4
+        synthesizers—when `Gemini Neon (XHigh)` is also listed—and 2
+        remediators, and `Model: "Gemini Helium (High)"` for 16 lighter
+        reviewers and auditors, falling back to `Model: "inherit"` for the 19
+        reasoning-critical/synthesizer agents and `Model: "flash"` for the 18
+        lighter/remediator agents; agent files omit frontmatter `model:` so
+        caller selection applies).
 2. **Design as the Single Contract**:
    * `design.md` captures architectural blueprints, decisions, rationale, trade-offs, non-goals, subsystem boundaries, data models, error handling strategies, and design alternatives, answering *why* and *how* the system is structured.
    * `/sdd-egm-build` writes its tests straight from `design.md`, and the design tracks the build itself through its `sdd_impl_status` frontmatter line and its Deliverable Status table (Section 4).
