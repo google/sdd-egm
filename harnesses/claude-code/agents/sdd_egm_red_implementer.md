@@ -58,13 +58,13 @@ Read `design.md` completely (Sections 1–4): derive the test tier (`unit`, `lin
 ## 1. Test Authoring Rules
 
 1. **Autonomous Test Tier Routing Table**:
-   * Parse `Test Tier` (`unit`, `linter`, `probe`, `eval`) for each deliverable and requirement from `design.md` Section 4 (the Deliverable Status table and the Invariant & Requirement Coverage Table) to route implementation deterministically:
+   * Parse `Test Tier` (`unit`, `linter`, `probe`, `eval`; a Section 4.1 deliverable may list comma-separated tiers such as `unit, probe`) for each deliverable and requirement from `design.md` Section 4 (the Deliverable Status table and the Invariant & Requirement Coverage Table) to route implementation deterministically:
 
 | Test Tier | Target Location | Red Phase Action | Verification & Lifecycle |
 | :--- | :--- | :--- | :--- |
 | `unit` | `tests/test_*.py` | Stage minimal `raise NotImplementedError(...)` stubs for net-new public symbols only, in the production module that will own each one (never overwrite existing implemented functions); author native unit tests importing that module. | True Red via `pytest <file> -v`. Sealed in `.test_lock.json`. **Hard Ban**: Never scrape prompt files (any markdown or text file that instructs a model or agent) or build in-test mocks. |
 | `linter` | *(None)* | **Generate zero test files**. Bypass test authoring completely. | Delegated strictly to Step 4 static linters (`ruff`, `mypy`, `cargo clippy`, `eslint`). |
-| `probe` | `scratch/probe_*.py` | Author standalone scratch verification scripts strictly outside `tests/`. | Offline sync execution. Never committed or locked; unlinked in Step 6. |
+| `probe` | `scratch/probe_*.py` *(none for manual checks)* | For scriptable checks, author standalone scratch verification scripts strictly outside `tests/`. For rows whose Section 4.2 policy is `Manual / Live Check` (such as Section 4.3.3 user acceptance checks), **generate zero test or probe scripts** and list them under `Open items` for manual/live verification. | Scriptable probes: offline sync execution, never committed or locked, unlinked in Step 6. Manual/live checks: run by a human in staging or live. |
 | `eval` | `tests/eval/eval_*.py` | Author behavioral LLM evaluation suites testing agent prompts, tool traces, and judge rubrics (see construction blueprint below). | Live run via the eval command and credentials declared in `design.md` Section 4.3 (`4.3.2`); the suite must also load without model calls (compile or collection check). |
 
    * **Tier 2 Transient Structural Scaffolding**: Internal implementer mechanism (not a spec metadata tag) staged in production files (`raise NotImplementedError(...)`) for net-new symbols that do not yet exist so unit tests compile and fail in True Red before Green phase. When modifying an existing file, never overwrite or gut existing implemented functions or methods with `NotImplementedError`.

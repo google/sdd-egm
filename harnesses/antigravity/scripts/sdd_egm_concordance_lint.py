@@ -702,27 +702,42 @@ def _validate_design_structure(
   deliv_idx = norm_41.index("deliverable")
   tier_idx_41 = norm_41.index("test tier")
   seen_deliverables: Set[str] = set()
-  deliverable_tiers: Dict[str, str] = {}
+  deliverable_tiers: Dict[str, Tuple[str, ...]] = {}
   tiers_41: Set[str] = set()
   for row in rows_41:
     if len(row) <= max(deliv_idx, tier_idx_41):
       continue
     deliv = row[deliv_idx].strip().strip("`").strip()
-    tier = row[tier_idx_41].strip().strip("`").strip().lower()
+    raw_tier = row[tier_idx_41].strip().strip("`").strip()
     if deliv in seen_deliverables:
       errors.append(
           f"[CONCORDANCE_ERROR: {target}:1: Duplicate deliverable '{deliv}' in"
           " Section 4.1]"
       )
     seen_deliverables.add(deliv)
-    if tier not in VALID_TEST_TIERS:
-      errors.append(
-          f"[CONCORDANCE_ERROR: {target}:1: Invalid Test Tier {tier!r} for"
-          f" '{deliv}' in Section 4.1]"
-      )
-    else:
-      tiers_41.add(tier)
-      deliverable_tiers.setdefault(deliv, tier)
+    # Split directly instead of _parse_list_tokens so empty or sentinel values
+    # (such as "none" or a trailing comma) fail validation instead of vanishing.
+    row_tiers: List[str] = []
+    row_valid = True
+    for part in raw_tier.split(","):
+      tier = part.strip().strip("`").strip().lower()
+      if tier not in VALID_TEST_TIERS:
+        errors.append(
+            f"[CONCORDANCE_ERROR: {target}:1: Invalid Test Tier {tier!r} for"
+            f" '{deliv}' in Section 4.1]"
+        )
+        row_valid = False
+      elif tier in row_tiers:
+        errors.append(
+            f"[CONCORDANCE_ERROR: {target}:1: Duplicate Test Tier {tier!r} for"
+            f" '{deliv}' in Section 4.1]"
+        )
+        row_valid = False
+      else:
+        row_tiers.append(tier)
+    if row_valid and row_tiers:
+      tiers_41.update(row_tiers)
+      deliverable_tiers.setdefault(deliv, tuple(row_tiers))
 
   parsed_42 = _extract_table_rows(sub42_lines)
   if parsed_42 is None:
@@ -774,7 +789,7 @@ def _validate_design_structure(
     tiers_42.add(tier)
     if deliv_idx_42 is not None and len(row) > deliv_idx_42:
       refs = _parse_list_tokens(row[deliv_idx_42])
-      known_tiers: List[Tuple[str, str]] = []
+      known_tiers: List[Tuple[str, Tuple[str, ...]]] = []
       for ref in refs:
         if ref not in deliverable_tiers:
           if ref not in seen_deliverables:
@@ -784,8 +799,10 @@ def _validate_design_structure(
             )
         else:
           known_tiers.append((ref, deliverable_tiers[ref]))
-      if known_tiers and not any(dt == tier for _, dt in known_tiers):
-        summary = ", ".join(f"{name}={dt}" for name, dt in known_tiers)
+      if known_tiers and not any(tier in dts for _, dts in known_tiers):
+        summary = ", ".join(
+            f"{name}={','.join(dts)}" for name, dts in known_tiers
+        )
         errors.append(
             f"[CONCORDANCE_ERROR: {target}:1: Section 4.2 row '{row_id}' uses"
             f" tier {tier!r}, contradicting Section 4.1 ({summary})]"
