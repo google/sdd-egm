@@ -103,6 +103,56 @@ def _is_pruned(link_path: str) -> bool:
   )
 
 
+def _strip_inline_code_spans(line: str) -> str:
+  """Replaces matched inline backtick code spans with a single space.
+
+  Matches CommonMark-style equal-length backtick runs on a single line while
+  ignoring backslash-escaped backticks outside code spans. Unmatched backtick
+  runs remain intact so later Markdown links on the same line are still checked,
+  and replacing a span with a space keeps links whose label is inline code (such
+  as ``[`foo.py`](foo.py)``) visible to link scanning.
+  """
+  if "`" not in line:
+    return line
+  pieces: List[str] = []
+  index = 0
+  length = len(line)
+  while index < length:
+    char = line[index]
+    if char == "\\" and index + 1 < length and line[index + 1] in ("\\", "`"):
+      pieces.append(line[index : index + 2])
+      index += 2
+      continue
+    if char != "`":
+      pieces.append(char)
+      index += 1
+      continue
+    run_end = index
+    while run_end < length and line[run_end] == "`":
+      run_end += 1
+    tick_count = run_end - index
+    search = run_end
+    close_end = -1
+    while search < length:
+      if line[search] == "`":
+        cand_end = search
+        while cand_end < length and line[cand_end] == "`":
+          cand_end += 1
+        if cand_end - search == tick_count:
+          close_end = cand_end
+          break
+        search = cand_end
+      else:
+        search += 1
+    if close_end != -1:
+      pieces.append(" ")
+      index = close_end
+    else:
+      pieces.append(line[index:run_end])
+      index = run_end
+  return "".join(pieces)
+
+
 def _is_external_or_anchor(link_path: str) -> bool:
   """Returns True if link has external URI scheme or is a local anchor.
 
@@ -652,25 +702,42 @@ def _validate_design_structure(
   deliv_idx = norm_41.index("deliverable")
   tier_idx_41 = norm_41.index("test tier")
   seen_deliverables: Set[str] = set()
+  deliverable_tiers: Dict[str, Tuple[str, ...]] = {}
   tiers_41: Set[str] = set()
   for row in rows_41:
     if len(row) <= max(deliv_idx, tier_idx_41):
       continue
     deliv = row[deliv_idx].strip().strip("`").strip()
-    tier = row[tier_idx_41].strip().strip("`").strip().lower()
+    raw_tier = row[tier_idx_41].strip().strip("`").strip()
     if deliv in seen_deliverables:
       errors.append(
           f"[CONCORDANCE_ERROR: {target}:1: Duplicate deliverable '{deliv}' in"
           " Section 4.1]"
       )
     seen_deliverables.add(deliv)
-    if tier not in VALID_TEST_TIERS:
-      errors.append(
-          f"[CONCORDANCE_ERROR: {target}:1: Invalid Test Tier {tier!r} for"
-          f" '{deliv}' in Section 4.1]"
-      )
-    else:
-      tiers_41.add(tier)
+    # Split directly instead of _parse_list_tokens so empty or sentinel values
+    # (such as "none" or a trailing comma) fail validation instead of vanishing.
+    row_tiers: List[str] = []
+    row_valid = True
+    for part in raw_tier.split(","):
+      tier = part.strip().strip("`").strip().lower()
+      if tier not in VALID_TEST_TIERS:
+        errors.append(
+            f"[CONCORDANCE_ERROR: {target}:1: Invalid Test Tier {tier!r} for"
+            f" '{deliv}' in Section 4.1]"
+        )
+        row_valid = False
+      elif tier in row_tiers:
+        errors.append(
+            f"[CONCORDANCE_ERROR: {target}:1: Duplicate Test Tier {tier!r} for"
+            f" '{deliv}' in Section 4.1]"
+        )
+        row_valid = False
+      else:
+        row_tiers.append(tier)
+    if row_valid and row_tiers:
+      tiers_41.update(row_tiers)
+      deliverable_tiers.setdefault(deliv, tuple(row_tiers))
 
   parsed_42 = _extract_table_rows(sub42_lines)
   if parsed_42 is None:
@@ -694,24 +761,64 @@ def _validate_design_structure(
         " 'Primary Verification Tier' or 'Test Tier']"
     )
     return errors
+  deliv_idx_42 = next(
+      (
+          i
+          for i, h in enumerate(norm_42)
+          if h in {
+              "deliverable",
+              "deliverables",
+              "owning deliverable",
+              "owning deliverables",
+          }
+      ),
+      None,
+  )
   tiers_42: Set[str] = set()
   for row in rows_42:
     if len(row) <= tier_idx_42:
       continue
+    row_id = row[0].strip().strip("`").strip() or "<row>"
     tier = row[tier_idx_42].strip().strip("`").strip().lower()
     if tier not in VALID_TEST_TIERS:
       errors.append(
           f"[CONCORDANCE_ERROR: {target}:1: Invalid tier {tier!r} in Section"
           " 4.2]"
       )
-    else:
-      tiers_42.add(tier)
+      continue
+    tiers_42.add(tier)
+    if deliv_idx_42 is not None and len(row) > deliv_idx_42:
+      refs = _parse_list_tokens(row[deliv_idx_42])
+      known_tiers: List[Tuple[str, Tuple[str, ...]]] = []
+      for ref in refs:
+        if ref not in deliverable_tiers:
+          if ref not in seen_deliverables:
+            errors.append(
+                f"[CONCORDANCE_ERROR: {target}:1: Section 4.2 row '{row_id}'"
+                f" references unknown deliverable '{ref}' not in Section 4.1]"
+            )
+        else:
+          known_tiers.append((ref, deliverable_tiers[ref]))
+      if known_tiers and not any(tier in dts for _, dts in known_tiers):
+        summary = ", ".join(
+            f"{name}={','.join(dts)}" for name, dts in known_tiers
+        )
+        errors.append(
+            f"[CONCORDANCE_ERROR: {target}:1: Section 4.2 row '{row_id}' uses"
+            f" tier {tier!r}, contradicting Section 4.1 ({summary})]"
+        )
 
   unbacked_tiers = sorted(tiers_41 - tiers_42)
   if unbacked_tiers:
     errors.append(
         f"[CONCORDANCE_ERROR: {target}:1: Section 4.1 uses Test Tier(s)"
         f" {unbacked_tiers} not present in Section 4.2]"
+    )
+  unbacked_42_tiers = sorted(tiers_42 - tiers_41)
+  if unbacked_42_tiers:
+    errors.append(
+        f"[CONCORDANCE_ERROR: {target}:1: Section 4.2 uses tier(s)"
+        f" {unbacked_42_tiers} not assigned to any deliverable in Section 4.1]"
     )
   return errors
 
@@ -923,7 +1030,9 @@ def lint_document(
             )
             return 1
 
-    md_links = re.findall(r"\[([^\]]*)\]\(([^)]+)\)", line)
+    md_links = re.findall(
+        r"\[([^\]]*)\]\(([^)]+)\)", _strip_inline_code_spans(line)
+    )
     for _, raw_link in md_links:
       link = raw_link.strip()
       if _is_external_or_anchor(link) or _is_pruned(link):

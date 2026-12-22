@@ -161,9 +161,9 @@ The `$sdd-egm-build` skill orchestrates the offline Red-Green Test-Driven Develo
 3. **Fix Delegation (Additive Regression Tests, Fresh Green & Regression Guard)**:
    * Existing-test fixes (editing/relaxing an existing assertion): run Step 4.5 (unlock `.test_lock.json` -> `sdd_egm_red_implementer` -> Test Rigor re-audit -> path-scoped amend -> snapshot `.test_lock.json`).
    * Behavioral production fixes (new/changed logic, guards, state transitions, or parser branches): unlock `.test_lock.json` -> `sdd_egm_red_implementer` appends failing test(s) for both the failure case and a valid neighbor without editing existing tests -> verify True Red and zero edits to existing tests -> path-scoped amend -> snapshot `.test_lock.json` (no Test Rigor re-audit when strictly additive). Skip Red for mechanical fixes (docstrings, renames, formatting, non-branching prompts).
-   * Production implementation: spawn a **fresh** `sdd_egm_green_implementer` via `spawn_agent` (batch sequentially if `> 8` fixes), then verify `.test_lock.json` (passing `--expected-digest <LOCK_DIGEST>`) -> `Step 4a` `100%` pass -> `Step 4b` when enabled.
+   * Production implementation: spawn a **fresh** `sdd_egm_green_implementer` via `spawn_agent` in one pass by default, or split into sequential dependency-grouped batches per `procedural.md` §Step 5.4 when it will not fit cleanly in one context window; then verify `.test_lock.json` (passing `--expected-digest <LOCK_DIGEST>`) -> full `Step 4a` `100%` pass -> `Step 4b` when enabled.
 4. **Confirmation 3 & STOP**:
-   * Present options: `1. Proceed to Finalization (Recommended)`, `2. Re-run Code Critic Swarm`, `3. Re-run Native Tests`.
+   * Present options: `1. Proceed to Finalization (Recommended)`, `2. Re-run Code Critic Swarm`, `3. Re-run Native Tests`, `4. Run Final Full-Cut Sweep (optional; procedural.md §Step 5.3)`.
 
 #### Track B: Infrastructure Track (`infra`)
 * Execute §Step 5 of `"<plugin_root>/skills/sdd-egm-build/references/infra.md"` (read it if not already loaded in Step 1.2).

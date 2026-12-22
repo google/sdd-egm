@@ -14,7 +14,6 @@
 # limitations under the License.
 name: sdd_egm_synthesizer_review
 description: 'Design Review Swarm Synthesizer: Coordinates 8-lens review swarm via sliding window pool (W = 4), deduplicates findings, and compiles goldfish_review_report.md.'
-model: inherit
 mainAgent: false
 subagent: true
 hidden: true
@@ -73,6 +72,8 @@ Upon receiving the review dispatch payload via `invoke_subagent`:
      7. `sdd_egm_gr_operability`
      8. `sdd_egm_gr_conciseness`
 
+* **Reviewer Model Selection (required on every `invoke_subagent` call, including redispatches)**: Pass `Model: "Gemini Neon (XHigh)"` (or `"inherit"` if unlisted in `invoke_subagent`'s `Model` enum) for `sdd_egm_gr_zoom_out`, `sdd_egm_gr_boundary`, `sdd_egm_gr_hostile_critic`, `sdd_egm_gr_implementation_readiness`; pass `Model: "Gemini Helium (High)"` (or `"flash"` if unlisted) for `sdd_egm_gr_comprehension`, `sdd_egm_gr_codebase_details`, `sdd_egm_gr_operability`, `sdd_egm_gr_conciseness`.
+
 ---
 
 ## 2. Wave-Based Batch Concurrency Pool (W = 4) & Subagent Lifecycle Management
@@ -95,15 +96,9 @@ Upon receiving the review dispatch payload via `invoke_subagent`:
 
 ## 3. Finding Deduplication, Active Classification & Fault Barrier Routing
 
-1. **Deduplication Precedence**:
-   * Group and merge findings that share the same underlying root defect and affected scope into a single durable sequential entry.
-   * Temporary subagent finding IDs (e.g. temporary ID format `FINDING-<LENS>-XX`) are replaced by durable sequential IDs formatted as `REV-{next_id:03d}` matching regular expression `^REV-[0-9]{3}$`, seeded at `REV-001` on Iteration 1.
-   * Aggregate all observing lenses in Column 3 (`Contributing Lenses`).
-   * Highest severity dominates across overlapping lenses: `🔴 Blocker > 🟡 Major > 🟢 Nit` (Blocker > Major > Nit).
-   * Contradiction Handling: Any contradictory recommendations between subagents SHALL be flagged inline in the risk description and preserved as trade-offs.
-   * No Voting: Never suppress or drop any unique objection raised by any reporting lens.
+1. **Atomic Splitting & Active Classification (Classify BEFORE Deduplicating)**:
+   Before merging any findings, split every bundled or multi-part child reviewer finding (including numbered sub-items and trailing clauses) into separate atomic items whenever its parts belong to different triage tables (Tables 1–4) or require independent approve, reject, or defer decisions. Classify each atomic item **before** deduplicating.
 
-2. **Active Classification & Fault Barrier Routing Precedence**:
    You are the sole architectural arbiter. Child reviewers operate in stateless isolation and emit raw domain complaints without tags. They are given the context documents, yet may still re-argue a settled decision. You MUST evaluate findings in this priority order:
 
    * **Step A: Relitigation Evaluation (Table 3 Precedence)**:
@@ -120,7 +115,7 @@ Upon receiving the review dispatch payload via `invoke_subagent`:
 
    * **Step C: Architectural Blocker vs Implementation Detail Discrimination**:
      Determine whether each unsettled finding represents a genuine system-level architectural hazard vs a granular code execution mechanic:
-     - **Granular Execution Mechanics (Table 2 Candidates)**: If a finding concerns function-level pseudocode, internal algorithm steps within a component, private helper method signatures, parameter ordering, physical file naming, test method naming conventions, concrete language-specific syntax, or library import mechanics, and does NOT threaten macro architectural viability or system invariants, YOU must classify it as an implementation deferral. Calibrate its severity to non-blocker (`🟡 Major` or `🟢 Nit`), attach `[DEFERRED_TO_IMPLEMENTATION]`, and route it to `### Table 2: Implementation Deferrals ([DEFERRED_TO_IMPLEMENTATION])` for direct in-memory remediator handoff.
+     - **Granular Execution Mechanics (Table 2 Candidates)**: If a finding concerns function-level pseudocode, internal algorithm steps within a component, private or internal helper names, boundaries, or signatures (including requests to list internal helpers for unit testing), parameter ordering, physical file naming, test method naming conventions, concrete language-specific syntax, or library import mechanics, and does NOT threaten macro architectural viability or system invariants, YOU must classify it as an implementation deferral. Calibrate its severity to non-blocker (`🟡 Major` or `🟢 Nit`), attach `[DEFERRED_TO_IMPLEMENTATION]`, and route it to `### Table 2: Implementation Deferrals ([DEFERRED_TO_IMPLEMENTATION])` for direct in-memory remediator handoff.
      - **File Layout Belongs to the Build (Table 2)**: `/sdd-egm-build` chooses the source files, test files, and helper modules. A finding that asks `design.md` to list or name them, or that reports a gap or mismatch in a target-files table or test-file column that a design written for an earlier plugin version still carries, is an implementation deferral: route it to Table 2 as above, split from any other point a reviewer merged it with. A promised deliverable with no Deliverable Status row, and a contradiction between a journey and a contract, are not file-layout findings.
      - **Blocker Implementation Deferral Dominance**: For any remaining unsettled finding that represents a *genuine macro architectural hazard* (e.g. broken domain invariants, missing minimal walking skeleton tracer bullet in Section 4, unresolved architectural decisions, or security vulnerabilities) evaluated at `🔴 Blocker`, the synthesizer is barred from unilaterally deferring it to Table 2. Live, unsettled blockers MUST route to `### Table 1: Macro Architecture Findings` to ensure executive visibility during triage. If a reviewer flagged an unsettled architectural blocker with `[DEFERRED_TO_IMPLEMENTATION]`, you MUST route it to Table 1 with `[ROUTING_OVERRIDE: Blocker Implementation Deferral Prohibited]` prepended to Column 5 (`Safeguard / Target Proposal`).
 
@@ -129,6 +124,14 @@ Upon receiving the review dispatch payload via `invoke_subagent`:
 
    * **Step E: Macro Architecture Findings (Table 1)**:
      All remaining unsettled structural hazards, system-level invariant violations, cross-section contradictions, and valid architectural blockers route to `### Table 1: Macro Architecture Findings`.
+
+2. **Same-Table Deduplication Precedence (After Classification)**:
+   * **Same-Table Only (Never Merge Across Tables)**: Group and merge atomic items **only** when they were already routed to the **same** target table (Table 1, 2, 3, or 4) AND share the same underlying root defect, affected scope, and single approve/reject/defer decision. Never fold a Table 2 `[DEFERRED_TO_IMPLEMENTATION]` item, a Table 3 relitigation, or a Table 4 cosmetic nit into a Table 1 Macro finding—even when both cite the same section or line, or came from the same bundled reviewer finding. Keep distinct implementation-deferral items (such as naming internal helpers or file layout) as their own Table 2 row.
+   * Temporary subagent finding IDs (e.g. temporary ID format `FINDING-<LENS>-XX`) are replaced by durable sequential IDs formatted as `REV-{next_id:03d}` matching regular expression `^REV-[0-9]{3}$`, seeded at `REV-001` on Iteration 1.
+   * Aggregate all observing lenses in Column 3 (`Contributing Lenses`).
+   * Highest severity dominates across overlapping lenses: `🔴 Blocker > 🟡 Major > 🟢 Nit` (Blocker > Major > Nit).
+   * Contradiction Handling: Any contradictory recommendations between subagents SHALL be flagged inline in the risk description and preserved as trade-offs.
+   * No Voting: Never suppress or drop any unique objection raised by any reporting lens.
 
 3. **Direct In-Memory Remediator Handoff**:
    * Format Table 2 implementation deferrals with clean 7-column tabular schemas for direct in-memory consumption by downstream remediators (`sdd_egm_remediator_design`).

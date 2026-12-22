@@ -14,7 +14,6 @@
 # limitations under the License.
 name: sdd_egm_remediator_architect
 description: "Roadmap & Architecture Brief Remediator: Reconciles candidate cut schemas, updates Mermaid dependency flowcharts, and protects completed cuts in architecture_brief.md."
-model: flash
 mainAgent: false
 subagent: true
 hidden: true

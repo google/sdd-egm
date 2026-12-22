@@ -120,14 +120,24 @@ Partition discovered files using the target project's own conventions:
 ### Test Audit Swarm Synthesizer
 
 * Executed when either `TargetTestFiles` is non-empty or `TargetProductionFiles` contains executable code (activating the Zero-Test Guardrail in `sdd_egm_synthesizer_test_audit` when executable production code has zero tests). Otherwise stop and report that the target holds no tests and no executable code to audit.
-* Dispatches `sdd_egm_synthesizer_test_audit` via `invoke_subagent` with payload:
+* **Read/Shard Plan, Test Diff Index & Re-Audit Prior Context**: When a scratch directory outside the repository is available, run `python3 "<plugin_root>/scripts/sdd_egm_test_diff_index.py"` (resolving `<plugin_root>` as below) to compute deterministic `ReadMode`, `AttachDiff`, and `ShardPlan` (pass `ShardPlan` only when `sharded` is `true`). On a **first-round audit**, run with `--repo-root "<repo_root>" --target-file <test_rel> [...] --iteration 1 [--design-file "<design_path>"] --out-plan "<scratch>/test_read_plan.json"`, and omit `ModifiedTestFiles`, `TestDiff`, `TestDiffIndex`, and `PriorAuditContext` (leaving `Iteration` at `1`). When **re-auditing** after a prior `/sdd-egm-test-audit` report in the same conversation (or when the user supplies a prior test-audit report and dispositions), set `Iteration` (`>= 2`), pass `ModifiedTestFiles` (only the test/eval files edited since the prior round), `CutFileOrigin` (`new_in_cut` for files created in this change, `brownfield` for pre-existing files), `TestDiff` (exact unified diff of those modified test files via `git diff`, `hg diff --git`, or `jj diff --git`, written to `<scratch>/test_repair.diff` outside the repository), and `PriorAuditContext` (inline when compact, or a scratch file path outside the repository) listing each prior finding (ID, severity, location, concise issue/requested fix) and its engineer disposition (`ACCEPTED`, `ACCEPTED (MODIFIED)`, `REJECTED`, or `DEFERRED`, with rationale)—never forward author self-justifications or claims of compliance. Generate `TestDiffIndex` and the plan with `--repo-root "<repo_root>" --test-file <all_test_and_helper_rel> [...] --prod-file <prod_rel> [...] --target-file <modified_test_rel> [...] [--new-file <new_rel> ...] --diff-file "<scratch>/test_repair.diff" --iteration <N> --require-clean-audit [--clean-audited <rel> ...] [--design-file "<design_path>"] --out-index "<scratch>/test_diff_index.md" --out-plan "<scratch>/test_read_plan.json"` (passing `CleanFullAuditedFiles` accumulated from prior rounds via `--clean-audited` or `--clean-audited-file`). Omit index/plan keys if the script cannot be run.
+* Dispatches `sdd_egm_synthesizer_test_audit` via `invoke_subagent` (`Model: "Gemini Helium (XHigh)"` when both `"Gemini Helium (XHigh)"` and `"Gemini Neon (XHigh)"` are listed in `invoke_subagent`'s `Model` enum, else `"inherit"`) with payload:
   
   ```json
   {
+    "Iteration": 1,
     "TargetProductionFiles": ["<discovered_source_file_path>", "..."],
     "TargetTestFiles": ["<discovered_test_file_path>", "..."],
+    "ModifiedTestFiles": ["<optional_modified_test_file_path>"],
     "TargetEvalFiles": ["<detected_eval_file_path>", "..."],
     "FileStatus": {"<target_file_path>": "new | modified | unchanged"},
+    "CutFileOrigin": {"<target_file_path>": "new_in_cut | brownfield"},
+    "ReadMode": {"<target_file_path>": "full | delta"},
+    "AttachDiff": {"<target_file_path>": true},
+    "ShardPlan": [{"id": "shard-1", "files": ["<target_file_path>"]}],
+    "TestDiff": "<optional_unified_diff_or_scratch_path>",
+    "TestDiffIndex": "<optional_scratch_test_diff_index_path>",
+    "PriorAuditContext": "<optional_prior_findings_and_dispositions_or_scratch_path>",
     "AuditFocus": "<optional_audit_focus_question_or_hypothesis>",
     "RepoRulesFiles": ["<optional_repo_rules_file_path>"],
     "DefaultRules": "<default_rules_text>",
@@ -162,7 +172,7 @@ where no conversation artifact folder exists:
 * **Sub-Report**: [sdd_egm_test_rigor_report.md](file://<ReportPath>)
 
 ## 1. Scope & Executive Summary
-* **Files Audited**: Audited test and eval files and the production files they exercise, noting if the Test Rigor Audit applied its Zero-Test Guardrail. Defects in production code are not covered (`/sdd-egm-code-audit`).
+* **Files Audited**: Audited test and eval files and the production files they exercise, noting if the Test Rigor Audit applied its Zero-Test Guardrail and any `CompactedAgents` or `UnknownCompactionAgents` if non-empty. Defects in production code are not covered (`/sdd-egm-code-audit`).
 * **Key Findings & Coverage Gaps**: Contrast what the tests and evals claim to verify against what they would catch (`TEST-001`), plus verified strengths in the tests.
 * **Audit Focus Resolution** *(include when `AuditFocus` was provided)*: Direct answer to the `AuditFocus` question with code evidence.
 * **Open Questions & Unverified Assumptions**: Any unverified product intent (when no design exists), external schema contracts, or runtime/IAM perimeters affecting finding validity or fixes (`TEST-XXX`).

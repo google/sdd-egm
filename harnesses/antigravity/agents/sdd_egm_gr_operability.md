@@ -18,7 +18,6 @@ mainAgent: false
 subagent: true
 hidden: true
 excludeDefaultComponents: true
-model: flash
 tools:
   - find_by_name
   - grep_search

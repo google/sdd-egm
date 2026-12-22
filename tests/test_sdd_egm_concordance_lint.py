@@ -315,6 +315,238 @@ class _ValidateAgentFrontmatterTests:
       )
       self.assertEqual(self.lint.lint_document(design, check_structure=True), 1)
 
+  def test_skips_links_inside_inline_code_spans_only(self) -> None:
+    with tempfile.TemporaryDirectory() as raw:
+      openspec = self._write_openspec_tree(Path(raw).resolve())
+      (openspec / "exists.py").write_text("# ok\n", encoding="utf-8")
+      doc = openspec / "notes.md"
+
+      passing_cases = (
+          "Reject `@[label](path)` includes.\n",
+          "Example: `[ghost](missing.md)` and `` `[also](missing.md)` ``.\n",
+          "Escaped backslash: \\\\`[ghost](missing.md)`.\n",
+          "Real code-label link: [`exists.py`](exists.py).\n",
+      )
+      for body in passing_cases:
+        with self.subTest(body=body):
+          doc.write_text(body, encoding="utf-8")
+          self.assertEqual(self.lint.lint_document(doc), 0)
+
+      failing_cases = (
+          "Broken code-label link: [`missing.py`](missing.py).\n",
+          "Unclosed `tick then [ghost](missing.md).\n",
+          "Escaped ticks: \\`[ghost](missing.md)\\`.\n",
+          "Backslash inside code: `a\\` [ghost](missing.md).\n",
+          "Mixed line: `@[label](path)` and [ghost](missing.md).\n",
+      )
+      for body in failing_cases:
+        with self.subTest(body=body):
+          doc.write_text(body, encoding="utf-8")
+          self.assertEqual(self.lint.lint_document(doc), 1)
+
+  def test_structure_rejects_unbacked_section_42_tier_and_row_mismatch(
+      self,
+  ) -> None:
+    with tempfile.TemporaryDirectory() as raw:
+      openspec = self._write_openspec_tree(Path(raw).resolve())
+      cut_dir = openspec / "specs" / "cut_a"
+      cut_dir.mkdir(parents=True)
+      design = cut_dir / "design.md"
+      header = (
+          "---\n"
+          "sdd_cut_archetype: module\n"
+          "sdd_spec_id: SPEC-cut_a\n"
+          "sdd_impl_status: NOT_STARTED\n"
+          "---\n\n"
+          "## 4. Implementation Plan & Verification Strategy\n\n"
+      )
+
+      # Section 4.2 declares `unit` while Section 4.1 only has `probe`.
+      design.write_text(
+          header
+          + "### 4.1 Deliverable Status\n"
+          + "| Done | Deliverable | Test Tier |\n"
+          + "| :--- | :--- | :--- |\n"
+          + "| [ ] | `tools/cli.py` | `probe` |\n\n"
+          + "### 4.2 Invariant & Requirement Coverage Table\n"
+          + "| ID | Primary Verification Tier | Grading Policy |\n"
+          + "| :--- | :--- | :--- |\n"
+          + "| G-1 | `probe` | Live probe |\n"
+          + "| INV-1 | `unit` | Deterministic Assertion |\n",
+          encoding="utf-8",
+      )
+      self.assertEqual(self.lint.lint_document(design, check_structure=True), 1)
+
+      # Optional Deliverable column catches per-row tier mismatch even when
+      # both `unit` and `probe` appear somewhere in Section 4.1.
+      sec41_both = (
+          "### 4.1 Deliverable Status\n"
+          "| Done | Deliverable | Test Tier |\n"
+          "| :--- | :--- | :--- |\n"
+          "| [ ] | `tools/validate.py` | `unit` |\n"
+          "| [ ] | `tools/cli.py` | `probe` |\n\n"
+      )
+      sec42_hdr = (
+          "### 4.2 Invariant & Requirement Coverage Table\n| ID | Owning"
+          " Deliverable | Primary Verification Tier | Grading Policy |\n| :---"
+          " | :--- | :--- | :--- |\n"
+      )
+      design.write_text(
+          header
+          + sec41_both
+          + sec42_hdr
+          + "| G-1 | `tools/cli.py` | `probe` | Live probe |\n"
+          + "| INV-1 | `tools/cli.py` | `unit` | Deterministic Assertion |\n",
+          encoding="utf-8",
+      )
+      self.assertEqual(self.lint.lint_document(design, check_structure=True), 1)
+
+      # Unknown deliverable in Section 4.2 fails.
+      design.write_text(
+          header
+          + sec41_both
+          + sec42_hdr
+          + "| G-1 | `tools/cli.py` | `probe` | Live probe |\n"
+          + "| INV-1 | `tools/missing.py` | `unit` | Deterministic"
+          " Assertion |\n",
+          encoding="utf-8",
+      )
+      self.assertEqual(self.lint.lint_document(design, check_structure=True), 1)
+
+      # Multi-deliverable row passes when at least one owner matches the tier.
+      design.write_text(
+          header
+          + sec41_both
+          + sec42_hdr
+          + "| G-1 | `tools/cli.py` | `probe` | Live probe |\n"
+          + "| INV-1 | `tools/validate.py`, `tools/cli.py` | `unit` |"
+          " Deterministic Assertion |\n",
+          encoding="utf-8",
+      )
+      self.assertEqual(self.lint.lint_document(design, check_structure=True), 0)
+
+  def test_structure_allows_comma_separated_section_41_tiers(self) -> None:
+    """Section 4.1 accepts comma-separated tiers while keeping 4.2 strict."""
+    with tempfile.TemporaryDirectory() as raw:
+      openspec = self._write_openspec_tree(Path(raw).resolve())
+      cut_dir = openspec / "specs" / "cut_a"
+      cut_dir.mkdir(parents=True)
+      design = cut_dir / "design.md"
+      header = (
+          "---\n"
+          "sdd_cut_archetype: module\n"
+          "sdd_spec_id: SPEC-cut_a\n"
+          "sdd_impl_status: NOT_STARTED\n"
+          "---\n\n"
+          "## 4. Implementation Plan & Verification Strategy\n\n"
+      )
+      sec42_hdr = (
+          "### 4.2 Invariant & Requirement Coverage Table\n| ID | Owning"
+          " Deliverable | Primary Verification Tier | Grading Policy |\n| :---"
+          " | :--- | :--- | :--- |\n"
+      )
+      sec42_unit_probe = (
+          sec42_hdr
+          + "| G-1 | `tools/digest.py` | `unit` | Deterministic Assertion |\n"
+          + "| G-2 | `tools/digest.py` | `probe` | Manual / Live Check |\n"
+      )
+
+      # Single deliverable with comma-separated tiers passes in each tick style.
+      for cell in ("unit, probe", "`unit, probe`", "`unit`, `probe`"):
+        with self.subTest(cell=cell):
+          design.write_text(
+              header
+              + "### 4.1 Deliverable Status\n"
+              + "| Done | Deliverable | Test Tier |\n"
+              + "| :--- | :--- | :--- |\n"
+              + f"| [ ] | `tools/digest.py` | {cell} |\n\n"
+              + sec42_unit_probe,
+              encoding="utf-8",
+          )
+          self.assertEqual(
+              self.lint.lint_document(design, check_structure=True), 0
+          )
+
+      # Single deliverable with `unit, eval` passes when 4.2 covers both.
+      design.write_text(
+          header
+          + "### 4.1 Deliverable Status\n"
+          + "| Done | Deliverable | Test Tier |\n"
+          + "| :--- | :--- | :--- |\n"
+          + "| [ ] | `pkg/router.py` | unit, eval |\n\n"
+          + sec42_hdr
+          + "| INV-1 | `pkg/router.py` | `unit` | Deterministic Assertion |\n"
+          + "| G-1 | `pkg/router.py` | `eval` | LLM-as-a-Judge |\n",
+          encoding="utf-8",
+      )
+      self.assertEqual(self.lint.lint_document(design, check_structure=True), 0)
+
+      # Every tier listed in Section 4.1 must still appear in Section 4.2.
+      design.write_text(
+          header
+          + "### 4.1 Deliverable Status\n"
+          + "| Done | Deliverable | Test Tier |\n"
+          + "| :--- | :--- | :--- |\n"
+          + "| [ ] | `tools/digest.py` | unit, probe |\n\n"
+          + sec42_hdr
+          + "| G-1 | `tools/digest.py` | `unit` | Deterministic Assertion |\n",
+          encoding="utf-8",
+      )
+      self.assertEqual(self.lint.lint_document(design, check_structure=True), 1)
+
+      # Per-row mismatch still fails when a deliverable lacks the row's tier.
+      design.write_text(
+          header
+          + "### 4.1 Deliverable Status\n"
+          + "| Done | Deliverable | Test Tier |\n"
+          + "| :--- | :--- | :--- |\n"
+          + "| [ ] | `tools/digest.py` | unit, probe |\n"
+          + "| [ ] | `prompts/sum.md` | eval |\n\n"
+          + sec42_unit_probe
+          + "| G-3 | `tools/digest.py` | `eval` | LLM-as-a-Judge |\n",
+          encoding="utf-8",
+      )
+      self.assertEqual(self.lint.lint_document(design, check_structure=True), 1)
+
+      # Empty, sentinel, trailing-comma, unknown, duplicate, and slash cells
+      # fail validation.
+      for bad_cell in (
+          "",
+          "none",
+          "unit, ",
+          "unit, bogus",
+          "unit, unit",
+          "unit / probe",
+      ):
+        with self.subTest(bad_cell=bad_cell):
+          design.write_text(
+              header
+              + "### 4.1 Deliverable Status\n"
+              + "| Done | Deliverable | Test Tier |\n"
+              + "| :--- | :--- | :--- |\n"
+              + f"| [ ] | `tools/digest.py` | {bad_cell} |\n\n"
+              + sec42_hdr
+              + "| G-1 | `tools/digest.py` | `unit` | Deterministic"
+              " Assertion |\n",
+              encoding="utf-8",
+          )
+          self.assertEqual(
+              self.lint.lint_document(design, check_structure=True), 1
+          )
+
+      # Section 4.2 Primary Verification Tier remains a single tier.
+      design.write_text(
+          header
+          + "### 4.1 Deliverable Status\n"
+          + "| Done | Deliverable | Test Tier |\n"
+          + "| :--- | :--- | :--- |\n"
+          + "| [ ] | `tools/digest.py` | unit, probe |\n\n"
+          + sec42_hdr
+          + "| G-1 | `tools/digest.py` | unit, probe | Manual / Live Check |\n",
+          encoding="utf-8",
+      )
+      self.assertEqual(self.lint.lint_document(design, check_structure=True), 1)
+
 
 class AntigravityValidateAgentFrontmatterTest(
     _ValidateAgentFrontmatterTests, unittest.TestCase
