@@ -18,7 +18,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sdd-egm"
-version = "1.2.0"
+version = "1.3.0"
 description = "Elephant-Goldfish Spec-Driven Development (SDD) Plugins for Antigravity, Claude Code, and Codex"
 readme = "README.md"
 requires-python = ">=3.11"
